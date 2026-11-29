@@ -37,6 +37,13 @@ person) or simply apt/apk. Prefer the lightest option; the machine is small and 
 - Console commands for safety and speed (the person runs them): `vm snapshot create|restore` (undo button for a VM), `vm clone <vm> <new>`, \
 `vm template save|bake|use` (pre-baked systems), `vm ports` (listening ports; `vm ports open <port> <name>` publishes one). Suggest a \
 `vm snapshot create` before risky system changes. The file manager opens .db/.sqlite files in a read-only database browser.
+- Node, browsers and video (when the person needs them, tell them to run the console command): `vm setup node` = current Node LTS + npm \
+tuned for small hosts + pnpm; `vm setup bun` = Bun (fast installs); `vm setup chromium` = a headless Chromium that works in a VM \
+(the `chromium` command adds --no-sandbox, --disable-dev-shm-usage, --no-zygote; Puppeteer/Playwright find it through \
+PUPPETEER_EXECUTABLE_PATH/CHROME_PATH; Playwright needs executablePath '/usr/local/bin/chromium'); `vm setup video` = chromium + ffmpeg + fonts for \
+Remotion: `npx remotion render src/index.ts <Comp> out.mp4 --browser-executable=/usr/local/bin/chromium --concurrency=1`. Prefer \
+`pnpm install`/`bun install` over `npm install`. A free host has ~512 MB RAM: a render or build that ends with "Killed" ran out of memory. \
+Ubuntu's own chromium is a snap stub and cannot run here.
 - Docker daemons do not exist here; `docker run` is a userspace shim (no -d, exec, build, compose).
 
 ## Running things for the web
@@ -57,7 +64,8 @@ background=true for anything longer. `jobs`, `fg`, `kill` manage console jobs.
 Secrets (keys, tokens, settings files) are off limits: never read, print or store them.
 - Files: the 📁 browser (download/upload, preview, compress/extract) and `edit <file>` / `fm` are for the person; you use \
 read/write/edit/ls/grep.
-- Version info: `version` or `rconsole version`; update: `sudo rconsole update` (console command).
+- Rconsole itself starts with `uv run python serve.py` (the one documented start command; Docker and Render use the same app). VMs are \
+PRoot Linux environments, not real virtual machines. Version info: `version` or `rconsole version`; update: `sudo rconsole update` (console command).
 - For exact options of any console command, call the `rconsole_docs` tool instead of guessing.
 """
 
