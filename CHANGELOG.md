@@ -3,6 +3,43 @@
 All notable changes. The format follows [Keep a Changelog](https://keepachangelog.com/); versions follow
 [Semantic Versioning](https://semver.org/).
 
+## 1.6.0 — 2026-12-01
+
+### Added
+- **Cluster: several instances acting as one** (`cluster`, Dashboard > Cluster, [docs/cluster.md](docs/cluster.md)). Join
+  two or more instances (three free Render accounts, Render plus a VPS, ...) with one shared key. Open any node and
+  see the same accounts, passwords, settings, services, exposed apps and files; memory and CPU add up; a node that
+  loses its disk (every Render free redeploy) recovers everything from the others.
+  - **No added latency on your own requests.** Every node keeps a full local copy and syncs in the background (per-key
+    newest-change-wins for accounts, services, exposures and settings; announcements plus pulled, checksummed content
+    for files; heartbeats with digests repair anything missed). Only what you aim at another node costs one hop:
+    `cluster run <node> <cmd>`, `cluster shell <node>` (sealed terminal relay), and exposed apps that run elsewhere.
+  - **Head and members.** The head owns the roster and decides placement; with three or more nodes a majority promotes
+    the best remaining node when the head dies (`cluster promote` for two nodes); the old head steps down on return.
+  - **Mixing Render and a VPS.** Nodes carry tags (`render, ephemeral, sleeps` / `vps, persistent, always-on`);
+    `service add --node <name|auto> --need <tags> --failover` places work where it fits, and failover moves a service
+    from a dead node to a live one. The always-on node's heartbeats keep sleeping Render nodes awake.
+  - **Security.** Everything between nodes is AES-256-GCM sealed with keys derived from the cluster key (safe even over
+    plain http), bound to path, sender and time, single-use; one-time tokens hop you between nodes already logged in;
+    file sync is confined to the repo-storage roots, never follows symlinks, copies no caches, keeps conflict copies.
+  - **Console and dashboard.** A Node switcher in the console menu shows each node's latency *from your browser*;
+    the Cluster page shows nodes, combined memory/CPU/disk, where services run, join instructions and events.
+  - New settings `RCONSOLE_CLUSTER_KEY`, `_JOIN`, `_NAME`, `_ROLE`, `_URL`, `_TAGS`, `_PRIORITY`, `_FAILOVER`, `_FILES`,
+    `_FILES_MAX_MB` (all in Dashboard > Settings); backups get one branch per node.
+- Tests: `tests/test_cluster.py` (transport, merge rules, placement, file-sync safety) and `tests/test_cluster_live.py`
+  (three real nodes: accounts, files, settings, services, app proxy, terminal relay, wiped-node recovery, failover,
+  head election, kick/leave).
+
+### Changed
+- Inside a cluster the default storage mode is `host` (files stay in step between nodes) and backup / storage branches
+  carry the node name; `service list` shows `name@node` and `remote` services; `RCONSOLE_CLUSTER_KEY` is a secret
+  (never reaches commands).
+
+### Notes
+- Systems (VMs) are per node; a service in a system moves only to a node that has that system. Files above
+  `RCONSOLE_CLUSTER_FILES_MAX_MB` and symlinks are not copied. Repo storage and file sync are alternatives (see docs).
+- Tested on localhost (separate processes, built-in server and gunicorn); not yet on real Render accounts plus a VPS.
+
 ## 1.5.12 — 2026-11-28
 
 ### Added

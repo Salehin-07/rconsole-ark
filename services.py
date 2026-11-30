@@ -117,8 +117,27 @@ def validate_name(name):
 
 
 # ---------------------------------------------------------------- mutations
-def add(name, owner, cmd, target, cwd="", env=None, expose=None, enabled=True, rewrite=True, public=False):
-    """Create (or replace, if you own it) a service. Returns ``(ok, message)``."""
+def _cluster():
+    """The cluster module when this node is in a cluster, else ``None`` (services then behave as ever)."""
+    try:
+        import cluster
+        return cluster if cluster.enabled() else None
+    except Exception:
+        return None
+
+
+def mine(svc):
+    """Does this node run ``svc``? (Always, outside a cluster or for a service with no node.)"""
+    c = _cluster()
+    return c is None or not svc.get("node") or svc["node"] == c.my_name()
+
+
+def add(name, owner, cmd, target, cwd="", env=None, expose=None, enabled=True, rewrite=True, public=False,
+        node=None, need=(), failover=False):
+    """Create (or replace, if you own it) a service. Returns ``(ok, message)``.
+
+    In a cluster ``node`` says where it runs: a node name, ``"auto"`` (the best node that has the ``need``
+    tags) or ``None`` (this node)."""
     name = (name or "").lower()
     err = validate_name(name)
     if err:
@@ -137,14 +156,35 @@ def add(name, owner, cmd, target, cwd="", env=None, expose=None, enabled=True, r
             return False, f"'{name}' is used by {old['owner']}"
         if not old and sum(1 for v in data.values() if v["owner"] == owner) >= MAX_PER_USER:
             return False, f"you already have {MAX_PER_USER} services; remove one first"
+        c = _cluster()
+        where = None
+        if c is not None:
+            if node in (None, ""):
+                where = (old or {}).get("node") or c.my_name()
+            elif node == "auto":
+                where = c.pick_node(need)
+                if not where:
+                    return False, "no node is up that has " + (", ".join(need) or "room for it")
+            elif node == c.my_name() or c.get_peer(node) is not None:
+                where = node
+                if need and not set(need) <= set(c.my_tags() if node == c.my_name() else c.get_peer(node).info.get("tags") or []):
+                    return False, f"node '{node}' does not have: {', '.join(need)}"
+            else:
+                return False, f"no node called '{node}' (see `cluster nodes`)"
         if expose:
-            ok, msg = exposure.add(expose[1], expose[0], owner, public=public, rewrite=rewrite)
+            ok, msg = exposure.add(expose[1], expose[0], owner, public=public, rewrite=rewrite, node=where)
             if not ok:
                 return False, f"--expose: {msg}"
         data[name] = {"owner": owner, "cmd": cmd.strip(), "target": target, "cwd": cwd or "",
                       "env": dict(env or {}), "expose": list(expose) if expose else None,
                       "enabled": bool(enabled),
                       "created": old["created"] if old else int(time.time())}
+        if where:
+            data[name]["node"] = where
+            if need:
+                data[name]["need"] = list(need)
+            if failover:
+                data[name]["failover"] = True
         _save(data)
         _rt.pop(name, None)
         return True, "updated" if old else "created"
@@ -322,6 +362,22 @@ def stop_for(owner, target=None):
     return stopped
 
 
+def reassign(name, node):
+    """Move a service to another node (the head does this when its node is down). ``(ok, message)``."""
+    name = (name or "").lower()
+    with _lock:
+        data = copy.deepcopy(_read())
+        s = data.get(name)
+        if not s:
+            return False, f"no service called '{name}'"
+        s["node"] = node
+        if s.get("expose"):
+            exposure.set_node(s["expose"][1], node)
+        _save(data)
+        _rt.pop(name, None)
+    return True, f"now runs on {node}"
+
+
 def tick(now=None):
     """One supervisor pass: start what should run, restart what died."""
     now = time.time() if now is None else now
@@ -329,7 +385,15 @@ def tick(now=None):
         return
     with _lock:
         services = _read()
+        for name in list(_rt):
+            svc = services.get(name)
+            if _rt[name].get("running") and (svc is None or not mine(svc)):
+                if svc is not None:
+                    _kill(name, svc["owner"])
+                _rt.pop(name, None)           # deleted, or moved to another node: stop it here
         for name, svc in list(services.items()):
+            if not mine(svc):
+                continue
             if not svc.get("enabled", True):
                 continue
             owner = svc["owner"]
@@ -364,7 +428,9 @@ def info(name):
         return None
     rt = _rt.get(s["name"]) or _new_rt()
     now = time.time()
-    if not s.get("enabled", True):
+    if not mine(s):
+        st = "remote"                   # runs on another node of the cluster
+    elif not s.get("enabled", True):
         st = "stopped"
     elif rt["running"]:
         job = jobs.get_job(s["owner"], rt["jid"])
@@ -373,7 +439,7 @@ def info(name):
         st = "backoff"
     else:
         st = "starting"
-    return {**s, "state": st, "uptime": int(now - rt["started"]) if rt["running"] else 0,
+    return {**s, "node": s.get("node", ""), "state": st, "uptime": int(now - rt["started"]) if rt["running"] else 0,
             "restarts": rt["restarts"], "last_exit": rt["last_exit"],
             "last_error": rt["last_error"], "retry_in": max(0, int(rt["next"] - now)),
             "jid": rt["jid"]}

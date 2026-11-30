@@ -124,7 +124,7 @@ history
 Prints your username.
 
 ### `version`
-Prints the rconsole version, e.g. `rconsole 1.5.12` (also in the first line of `help` and at `/healthz`).
+Prints the rconsole version, e.g. `rconsole 1.6.0` (also in the first line of `help` and at `/healthz`).
 `rconsole version` prints more (where it is installed, the last update).
 
 ### `cd`
@@ -534,7 +534,28 @@ service logs tgbot 100
 Made for free hosting tiers that sleep when idle and wipe their disk on every deploy — see
 [FREE_HOSTING.md](FREE_HOSTING.md).
 
-### `keepalive`
+### `cluster`
+
+Several Rconsole instances acting as one ([docs/cluster.md](docs/cluster.md)).
+
+```
+cluster                          status, combined memory/CPU, warnings
+cluster nodes                    one line per node (state, latency, memory, services)
+cluster init                     found a cluster on this node (admin)
+cluster join <url> <key>         join the cluster at <url> (admin)
+cluster key                      show the cluster key (admin; it controls every node)
+cluster leave                    leave; this node keeps its data as a standalone copy (admin)
+cluster promote                  make this node the head (admin)
+cluster kick <node>              remove a node (admin, head only)
+cluster run <node> <command…>    run one command on another node, as you
+cluster shell <node> [host|vm|vm:<id>]   a terminal on another node (host: admins)
+cluster sync                     reconcile with every node now
+```
+
+In a cluster, `service add` also takes `--node <name|auto>`, `--need <tag,tag>` and `--failover` / `--no-failover`;
+`service list` shows where each runs (`name@node`).
+
+## `keepalive`
 Pings the site's own **public URL** (`/healthz`) every 10 minutes so a free instance never goes to sleep.
 ```text
 keepalive           # status: URL, interval, last result

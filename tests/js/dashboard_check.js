@@ -31,7 +31,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   await sleep(150);
 
   const dlgBtn = (i) => { const b = d.querySelectorAll(".dlg .d-actions button"); return b[i < 0 ? b.length + i : i]; };
-  check("all eleven admin tabs exist, and the header has a menu button for phones", d.querySelectorAll("#dtabs [data-tab]").length === 11 && !!d.querySelector("#dh .dh-menu"));
+  check("all twelve admin tabs exist, and the header has a menu button for phones", d.querySelectorAll("#dtabs [data-tab]").length === 12 && !!d.querySelector("#dh .dh-menu"));
   check("overview shows meters and charts", /CPU/.test(text()) && /Memory/.test(text()) && d.querySelectorAll("svg.chart").length >= 6);
   check("overview charts draw lines", d.querySelectorAll("svg.chart path").length > 0);
 
@@ -40,7 +40,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const chartSvg = d.querySelector(".chartbox svg.chart");
   chartSvg.dispatchEvent(new w.MouseEvent("pointermove", { clientX: 10, bubbles: true }));
   check("overview: hovering a chart shows a readout", d.querySelector(".chartbox .ctip") && !d.querySelector(".chartbox .ctip").hidden);
-  check("tabs have icons and labels", d.querySelectorAll("#dtabs [data-tab] .ti svg").length === 11 && d.querySelectorAll("#dtabs [data-tab] .tl").length === 11);
+  check("tabs have icons and labels", d.querySelectorAll("#dtabs [data-tab] .ti svg").length === 12 && d.querySelectorAll("#dtabs [data-tab] .tl").length === 12);
 
   await go("processes");
   check("tables label every cell (used by the phone layout)", d.querySelectorAll("#dmain table td[data-label]").length > 5);
@@ -54,6 +54,17 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   check("processes: log dialog shows output as text", !!d.querySelector(".modal-bg pre") && /hello/.test(d.querySelector(".modal-bg pre").textContent) && !d.querySelector(".modal-bg img"));
   d.querySelector(".modal-bg button").click();
   check("processes: dialog closes", !d.querySelector(".modal-bg"));
+
+  await go("cluster");
+  check("cluster: nodes, roles, latency and combined memory are listed", /alpha/.test(text()) && /bravo/.test(text()) && /head/.test(text()) && /38 ms/.test(text()) && /Memory \(combined\)/.test(text()));
+  check("cluster: a down node is marked and cannot be opened", /down/.test(text()) && ![...d.querySelectorAll("#dmain a.b")].some((a) => /charlie/.test(a.getAttribute("href"))));
+  check("cluster: the key is hidden until revealed", !/SECRET-KEY-VALUE/.test(text()));
+  [...d.querySelectorAll("#dmain button")].find((b) => b.textContent === "Reveal").click();
+  check("cluster: Reveal shows the join variables", /RCONSOLE_CLUSTER_JOIN=https:\/\/alpha/.test(text()) && /SECRET-KEY-VALUE/.test(text()));
+  check("cluster: services show where they run", /bot/.test(text()) && /always-on/.test(text()));
+  posts.length = 0;
+  [...d.querySelectorAll("#dmain button")].find((b) => b.textContent === "Sync now").click(); await sleep(60);
+  check("cluster: Sync now posts the action", posts.length === 1 && posts[0].action === "cluster.sync");
 
   await go("users");
   check("users: roles and create form", /admin/.test(text()) && /alice/.test(text()) && !!d.querySelector("form.inline"));
@@ -119,7 +130,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
   // ---- phone menu drawer, and Esc on dialogs
   const menu = d.querySelector("#dh .dh-menu"); menu.click(); await sleep(30);
-  check("menu: the button opens a drawer listing every page (admin: eleven)", menu.getAttribute("aria-expanded") === "true" && d.querySelectorAll(".drawer .drawer-list button").length === 11);
+  check("menu: the button opens a drawer listing every page (admin: twelve)", menu.getAttribute("aria-expanded") === "true" && d.querySelectorAll(".drawer .drawer-list button").length === 12);
   check("menu: the current page is marked", !!d.querySelector(".drawer .drawer-list button.on[aria-current=page]"));
   d.querySelector(".drawer-bg").dispatchEvent(new w.KeyboardEvent("keydown", { key: "Escape", bubbles: true })); await sleep(250);
   check("menu: Esc closes it", !d.querySelector(".drawer-bg") && menu.getAttribute("aria-expanded") === "false");

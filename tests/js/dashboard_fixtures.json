@@ -2210,5 +2210,141 @@
   ],
   "chats": 0,
   "active": 0
+ },
+ "cluster": {
+  "enabled": true,
+  "name": "alpha",
+  "head": "alpha",
+  "epoch": 1,
+  "is_head": true,
+  "fingerprint": "abc123def0",
+  "bootstrapped": true,
+  "synced": true,
+  "warnings": [
+   "bravo runs Rconsole 1.5.12, this node 1.6.0"
+  ],
+  "url": "https://alpha.example.com",
+  "totals": {
+   "nodes": 3,
+   "up": 2,
+   "ram": 1073741824,
+   "ram_used": 419430400,
+   "cpus": 0.2,
+   "disk": 20000000000.0,
+   "disk_used": 4000000000.0,
+   "svc": 2
+  },
+  "nodes": [
+   {
+    "name": "alpha",
+    "self": true,
+    "head": true,
+    "url": "https://alpha.example.com",
+    "tags": [
+     "render",
+     "sleeps"
+    ],
+    "priority": 50,
+    "version": "1.6.0",
+    "state": "up",
+    "rtt": 0,
+    "err": "",
+    "skew": 0,
+    "platform": "render",
+    "metrics": {
+     "cpu": 12.0,
+     "mem": 209715200,
+     "mem_total": 536870912,
+     "disk": 2000000000.0,
+     "disk_total": 10000000000.0,
+     "cpus": 0.1,
+     "svc": 1,
+     "up": 500
+    }
+   },
+   {
+    "name": "bravo",
+    "self": false,
+    "head": false,
+    "url": "https://bravo.example.com",
+    "tags": [
+     "vps",
+     "always-on"
+    ],
+    "priority": 50,
+    "version": "1.6.0",
+    "state": "up",
+    "rtt": 38,
+    "err": "",
+    "skew": 0,
+    "platform": "render",
+    "metrics": {
+     "cpu": 12.0,
+     "mem": 209715200,
+     "mem_total": 536870912,
+     "disk": 2000000000.0,
+     "disk_total": 10000000000.0,
+     "cpus": 0.1,
+     "svc": 1,
+     "up": 500
+    }
+   },
+   {
+    "name": "charlie",
+    "self": false,
+    "head": false,
+    "url": "https://charlie.example.com",
+    "tags": [
+     "render"
+    ],
+    "priority": 50,
+    "version": "1.6.0",
+    "state": "down",
+    "rtt": null,
+    "err": "no answer",
+    "skew": 0,
+    "platform": "render",
+    "metrics": {
+     "cpu": 12.0,
+     "mem": 0,
+     "mem_total": 536870912,
+     "disk": 2000000000.0,
+     "disk_total": 10000000000.0,
+     "cpus": 0.1,
+     "svc": 1,
+     "up": 500
+    }
+   }
+  ],
+  "files": {
+   "enabled": true,
+   "files": 120,
+   "pending": 0,
+   "fetched": 3,
+   "conflicts": 0
+  },
+  "events": [
+   {
+    "t": 1700000000,
+    "text": "bravo joined"
+   }
+  ],
+  "join": {
+   "url": "https://alpha.example.com",
+   "key": "SECRET-KEY-VALUE-1234567890",
+   "env": "RCONSOLE_CLUSTER_KEY=SECRET-KEY-VALUE-1234567890\nRCONSOLE_CLUSTER_JOIN=https://alpha.example.com",
+   "command": "cluster join x y"
+  },
+  "services": [
+   {
+    "name": "bot",
+    "node": "bravo",
+    "owner": "ark",
+    "failover": true,
+    "need": [
+     "always-on"
+    ]
+   }
+  ]
  }
 }

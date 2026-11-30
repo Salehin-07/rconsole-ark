@@ -151,6 +151,23 @@ SETTINGS = [
     _I("RCONSOLE_KEEPALIVE_INTERVAL", "keepalive", "Ping interval (s)", "KEEPALIVE_INTERVAL", 600, 60, 86400),
     Setting("RCONSOLE_KEEPALIVE_EXTRA", "keepalive", "Extra URLs to ping", "str", attr="KEEPALIVE_EXTRA",
             conv=_csv_urls, help="Comma separated."),
+    # ---- cluster
+    _K("RCONSOLE_CLUSTER_KEY", "cluster", "Cluster key", "CLUSTER_KEY", live=False,
+       help="Shared by every node; whoever has it controls them all."),
+    Setting("RCONSOLE_CLUSTER_JOIN", "cluster", "Nodes to join", "str", attr="CLUSTER_JOIN", live=False,
+            conv=lambda raw: tuple(u.strip().rstrip("/") for u in (raw or "").split(",") if u.strip()),
+            help="Comma separated addresses.", placeholder="https://head.onrender.com"),
+    _S("RCONSOLE_CLUSTER_NAME", "cluster", "Node name", "CLUSTER_NAME", live=False),
+    _C("RCONSOLE_CLUSTER_ROLE", "cluster", "Role", "CLUSTER_ROLE", "auto", ("auto", "head", "member"), live=False),
+    _S("RCONSOLE_CLUSTER_URL", "cluster", "This node's address", "CLUSTER_URL", live=False,
+       placeholder="https://my-node.example.com"),
+    _S("RCONSOLE_CLUSTER_TAGS", "cluster", "Capability tags", "CLUSTER_TAGS", live=False,
+       help="Add `name`, remove `-name`."),
+    Setting("RCONSOLE_CLUSTER_PRIORITY", "cluster", "Head priority", "int", attr="CLUSTER_PRIORITY", live=False,
+            conv=lambda raw: (_int(raw, None) if str(raw or "").strip() else None), lo=0, hi=1000),
+    _C("RCONSOLE_CLUSTER_FAILOVER", "cluster", "Head failover", "CLUSTER_FAILOVER", "auto", ("auto", "manual")),
+    _B("RCONSOLE_CLUSTER_FILES", "cluster", "Keep files in step", "CLUSTER_FILES", True),
+    _I("RCONSOLE_CLUSTER_FILES_MAX_MB", "cluster", "Largest file copied (MB)", "CLUSTER_FILES_MAX_MB", 128, 1, 100000),
     # ---- backup
     _S("RCONSOLE_BACKUP_URL", "backup", "Backup repo URL", "BACKUP_URL",
        help="A PRIVATE git repository. Repo storage uses the same repository.",
@@ -210,6 +227,7 @@ GROUP_TITLES = [
     ("services", "Services", "The supervisor that keeps your bots and sites running."),
     ("files", "Files", "Upload and extraction limits in the file manager."),
     ("keepalive", "Staying awake", "Pings that stop a free host from sleeping."),
+    ("cluster", "Cluster", "Several instances (Render accounts, VPSes) acting as one."),
     ("update", "Updating", "Where updates come from."),
 ]
 

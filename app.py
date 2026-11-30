@@ -23,7 +23,7 @@ from datetime import timedelta
 from urllib.parse import urlsplit
 
 import requests
-from flask import (Flask, Response, abort, jsonify, redirect, render_template,
+from flask import (Flask, Response, abort, g, jsonify, redirect, render_template,
                    request, send_file, session, url_for)
 from flask_sock import Sock
 from requests.adapters import HTTPAdapter
@@ -34,6 +34,9 @@ import bootstrap  # noqa: F401  (must be first: restores a backup before secrets
 import agent_web
 import auth
 import backup
+import cluster
+import clusterio
+import clusterfs
 import config
 import dashboard
 import dbview
@@ -313,7 +316,7 @@ def _public_exposure_request():
 @app.before_request
 def guard():
     # Allow login page, health probe and static assets without a session.
-    if request.endpoint in ("login", "static", "healthz"):
+    if request.endpoint in ("login", "static", "healthz", "cluster_op", "cluster_sso", "cluster_pty"):
         return
     if _public_exposure_request():
         return
@@ -350,6 +353,68 @@ def guard():
 def healthz():
     """Unauthenticated liveness probe (platform health checks)."""
     return {"ok": True, "version": __version__}
+
+
+# ---------------------------------------------------------------------------
+# Cluster: node-to-node endpoints (sealed with the cluster key, see clusterio.py) and the hop between nodes.
+# ---------------------------------------------------------------------------
+@app.route("/_cluster/<op>", methods=["POST"], endpoint="cluster_op")
+def cluster_op(op):
+    status, headers, body = cluster.handle(op, "POST", request.path, request.headers, request.stream.read)
+    return Response(body, status=status, headers=headers, direct_passthrough=True)
+
+
+@sock.route("/_cluster/pty", endpoint="cluster_pty")
+def cluster_pty(ws):
+    if cluster.enabled():
+        import clusterexec
+        clusterexec.serve_pty(ws, request.args)
+
+
+@app.route("/_cluster/sso", endpoint="cluster_sso")
+def cluster_sso():
+    """Arrive from another node already logged in (one-time token sealed with the cluster key)."""
+    data = clusterio.read_token(cluster.keys(), request.args.get("t", "")) if cluster.enabled() else None
+    if not data or data.get("to") != cluster.my_name() or auth.get_user(data.get("u", "")) is None:
+        return redirect(url_for("login"))
+    username = data["u"]
+    session.clear()
+    session["username"] = username
+    session["login_time"] = time.time()
+    session["last_activity"] = time.time()
+    session.permanent = True
+    dashboard.audit(username, "login.hop", detail=f"from {data.get('from', '?')}", ip=request.remote_addr or "")
+    state.new_session(username)
+    restore_terminal_sessions(username)
+    return redirect(data.get("next") if str(data.get("next", "")).startswith("/") and not str(data.get("next", "")).startswith("//") else "/")
+
+
+@app.get("/api/cluster/nodes")
+def api_cluster_nodes():
+    """Nodes for the console's node switcher (names, state, latency); any logged-in user."""
+    if "username" not in session:
+        return {"error": "unauthorized"}, 401
+    if not cluster.enabled():
+        return {"enabled": False, "nodes": []}
+    st = cluster.status()
+    return {"enabled": True, "me": st["name"], "head": st["head"], "nodes": [
+        {"name": n["name"], "self": n["self"], "head": n["head"], "state": n["state"], "rtt": n["rtt"],
+         "url": n["url"], "tags": n["tags"]} for n in st["nodes"]]}
+
+
+@app.get("/api/cluster/hop")
+def api_cluster_hop():
+    """Redirect to another node, already logged in as the same user."""
+    if "username" not in session:
+        return redirect(url_for("login"))
+    to = request.args.get("to", "")
+    p = cluster.get_peer(to)
+    if not cluster.enabled() or p is None or not p.url:
+        return {"error": "no such node"}, 404
+    nxt = request.args.get("next", "/")
+    tok = clusterio.make_token(cluster.keys(), {"u": session["username"], "to": to, "from": cluster.my_name(),
+                                                 "next": nxt})
+    return redirect(f"{p.url}/_cluster/sso?t={tok}")
 
 
 @app.route("/login", methods=["GET", "POST"])
@@ -732,6 +797,13 @@ def _named_proxy(name, rest=""):
     e = exposure.get(name)
     if not e:
         abort(404)
+    node = e.get("node")
+    if node and node != cluster.my_name() and cluster.enabled() and not getattr(g, "cluster_local", False):
+        import clusterexec
+        status, headers, body = clusterexec.remote_proxy(node, name, rest, request, name)
+        return Response(body, status=status, headers=[(k, v) for k, v in headers])
+    if node and node != cluster.my_name() and cluster.enabled():
+        abort(404)                      # carried here by a peer, but the app is not ours (it moved)
     return _proxy_to(e["port"], rest, name, f"/{name}", rewrite=exposure.rewrites(e))
 
 
@@ -892,6 +964,7 @@ def _storage_kick(resp):
     if request.method == "POST" and resp.status_code < 400 and request.path in (
             "/api/file", "/api/fs", "/api/upload", "/api/run", "/api/archive"):
         gitstore.kick()
+        clusterfs.kick()
     return resp
 
 
@@ -1648,6 +1721,16 @@ def ws_terminal(ws):
     cmd = request.args.get("cmd") or ""
     if len(cmd) > 4096 or len(tab_id) > 64:
         return
+    m_node = re.match(r"@node:([a-z0-9-]{1,24})(?::(host|vm|vm:[A-Za-z0-9_.-]+))?\Z", cmd)
+    if m_node and cluster.enabled():
+        # A terminal whose shell runs on another node: this node only relays (sealed) frames.
+        import clusterexec
+        state.set_terminal(sess, username, tab_id, cmd, tab["cwd"])
+        try:
+            cols, rows = int(request.args.get("cols", 80)), int(request.args.get("rows", 24))
+        except (TypeError, ValueError):
+            cols, rows = 80, 24
+        return clusterexec.relay_pty(ws, m_node.group(1), username, tab_id, m_node.group(2), cols, rows)
     if cmd:
         # The command comes straight from the query string, so it is untrusted:
         # authorize it BEFORE persisting it or spawning anything.
@@ -1746,7 +1829,8 @@ def handle_exception(e):
 # Seed the default user at import time so login works regardless of how the app
 # is launched (gunicorn/WSGI on Render never triggers the __main__ block).
 try:
-    auth.seed_defaults()
+    if not cluster.waiting_for_mirror():
+        auth.seed_defaults()
 except Exception as e:  # e.g. a read-only data dir shouldn't crash the whole app
     app.logger.warning("Could not seed default user: %s", e)
 
@@ -1761,6 +1845,8 @@ def start_background_tasks():
     """
     started = []
     try:
+        if cluster.start_background():
+            started.append("cluster")
         if keepalive.start_background():
             started.append("keepalive")
         if backup.start_background():
@@ -1785,6 +1871,8 @@ def start_background_tasks():
         app.logger.info("background tasks: %s", ", ".join(started))
 
 
+import clusterexec  # noqa: E402
+clusterexec.make_proxy_op(app)
 start_background_tasks()
 updater.schedule_confirm()          # a freshly updated process confirms itself once it has stayed up
 

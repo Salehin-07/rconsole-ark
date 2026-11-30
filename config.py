@@ -193,9 +193,52 @@ STORAGE_ENCRYPT = env_bool("RCONSOLE_STORAGE_ENCRYPT", True)
 def default_storage():
     """``github`` when the repo is already set up (URL, token and, if encrypting, the passphrase), else ``host``.
 
-    Used when RCONSOLE_STORAGE says nothing, so a configured repo is used for files without another switch."""
+    Used when RCONSOLE_STORAGE says nothing, so a configured repo is used for files without another switch.
+    Inside a cluster the default is ``host``: the nodes keep each other's files in step (see clusterfs.py)."""
+    if CLUSTER_KEY or _cluster_file_key():
+        return "host"
     ready = bool(BACKUP_URL and BACKUP_TOKEN and (BACKUP_PASSPHRASE or not STORAGE_ENCRYPT))
     return "github" if ready else "host"
+
+
+# --- cluster (see cluster.py): several Rconsole instances acting as one ------------------
+def _cluster_file_key():
+    """The key ``cluster init`` / ``cluster join`` saved (the environment variable wins over it)."""
+    try:
+        import json
+        return str(json.loads((DATA_DIR / "cluster.json").read_text(encoding="utf-8")).get("key") or "")
+    except (OSError, ValueError, AttributeError):
+        return ""
+
+
+CLUSTER_KEY = (os.environ.get("RCONSOLE_CLUSTER_KEY") or "").strip()
+CLUSTER_JOIN = tuple(u.strip().rstrip("/") for u in (os.environ.get("RCONSOLE_CLUSTER_JOIN") or "").split(",")
+                     if u.strip())
+CLUSTER_NAME = (os.environ.get("RCONSOLE_CLUSTER_NAME") or "").strip()
+CLUSTER_ROLE = (os.environ.get("RCONSOLE_CLUSTER_ROLE") or "auto").strip().lower()
+if CLUSTER_ROLE not in ("auto", "head", "member"):
+    CLUSTER_ROLE = "auto"
+CLUSTER_URL = (os.environ.get("RCONSOLE_CLUSTER_URL") or "").strip().rstrip("/")
+CLUSTER_TAGS = (os.environ.get("RCONSOLE_CLUSTER_TAGS") or "").strip()
+try:
+    CLUSTER_PRIORITY = int(os.environ["RCONSOLE_CLUSTER_PRIORITY"])
+except (KeyError, ValueError):
+    CLUSTER_PRIORITY = None
+CLUSTER_FAILOVER = (os.environ.get("RCONSOLE_CLUSTER_FAILOVER") or "auto").strip().lower()
+if CLUSTER_FAILOVER not in ("auto", "manual"):
+    CLUSTER_FAILOVER = "auto"
+CLUSTER_FILES = env_bool("RCONSOLE_CLUSTER_FILES", True)
+CLUSTER_FILES_MAX_MB = max(1, env_int("RCONSOLE_CLUSTER_FILES_MAX_MB", 128))
+
+
+def node_branch(branch):
+    """Backup and storage branches get the node's name inside a cluster, so two nodes sharing one repo
+    never overwrite each other's snapshots."""
+    try:
+        import cluster
+        return cluster.node_branch(branch)
+    except Exception:
+        return branch
 
 
 STORAGE = (os.environ.get("RCONSOLE_STORAGE") or "").strip().lower()
@@ -246,7 +289,7 @@ UPDATE_DIR = DATA_DIR / "update"
 # Environment variables that must never leak into user commands or hosted apps.
 SECRET_ENV_VARS = (
     "RCONSOLE_SECRET", "RCONSOLE_PEPPER", "RCONSOLE_ADMIN_PASSWORD", "RCONSOLE_UPDATE_TOKEN",
-    "RCONSOLE_BACKUP_TOKEN", "RCONSOLE_BACKUP_PASSPHRASE",
+    "RCONSOLE_BACKUP_TOKEN", "RCONSOLE_BACKUP_PASSPHRASE", "RCONSOLE_CLUSTER_KEY",
 )
 
 

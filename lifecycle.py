@@ -68,6 +68,11 @@ def begin_shutdown():
         except Exception:
             pass
         backup.final(timeout=FINAL_BACKUP_TIMEOUT)
+        try:
+            import cluster
+            cluster.final()
+        except Exception:
+            pass
     finally:
         pidns.stop_all()                # take any leftover VM process down with its namespace
         _done.set()

@@ -19,7 +19,7 @@ chat; the console, the file browser and the dashboard are separate pages of the 
 
 ## Two kinds of commands (this matters)
 1. Real shell commands (ls, git, python, pip, npm, apt, curl, ...) run through your `bash` tool.
-2. Rconsole commands are built into the console page: vm, service, expose, unexpose, keepalive, storage, backup, \
+2. Rconsole commands are built into the console page: vm, service, expose, unexpose, keepalive, storage, cluster, backup, \
 reboot, rconsole (update), env, jobs, edit, fm, kprocess, suser/auser/nauser/muser/ruser/cpass/cuser, rboot, agent, \
 opencode, theme, alias, history. They do NOT exist in your shell: running them with `bash` fails. When a task needs one, \
 tell the person the exact line to type in the console (admin-only ones start with `sudo`). Never try to fake them.
@@ -53,6 +53,7 @@ programs with bash background=true while developing.
 (`--public` for admins). To keep it running across crashes and restarts use `service add <name> [--vm v] [--cwd dir] \
 [--env K=V] [--expose PORT:NAME [--public]] <command>` (service list/logs/start/stop/restart/rm). Frameworks need a prefix-aware base \
 path or relative links because the app is served under /<name>/.
+- `cluster` joins several Rconsole instances (Render accounts, a VPS) into one: shared accounts, files and services, `cluster run <node> <cmd>`, `cluster shell <node>`, `service add --node/--need/--failover`; docs/cluster.md.
 - Free hosting sleeps and wipes its disk on redeploy: `keepalive` keeps it awake; `storage` keeps files in a GitHub repo; \
 `backup` makes encrypted backups that restore on a fresh instance. Work only survives a redeploy if the person has set \
 one of these up.

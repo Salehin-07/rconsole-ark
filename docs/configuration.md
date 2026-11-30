@@ -43,7 +43,7 @@ These variables are removed from the environment of every command, terminal, job
 the host shell. Linux systems (VMs) never inherit the server's environment at all.
 
 `RCONSOLE_SECRET`, `RCONSOLE_PEPPER`, `RCONSOLE_ADMIN_PASSWORD`, `RCONSOLE_UPDATE_TOKEN`, `RCONSOLE_BACKUP_TOKEN`,
-`RCONSOLE_BACKUP_PASSPHRASE`.
+`RCONSOLE_BACKUP_PASSPHRASE`, `RCONSOLE_CLUSTER_KEY`.
 
 Other secrets are different: values you save with `sudo env` or `service add --env` are stored in the data directory
 (`0600`, plain JSON), and are encrypted only inside backups. See the [security model](security.md).
@@ -116,6 +116,21 @@ Other secrets are different: values you save with `sudo env` or `service add --e
 | `RCONSOLE_KEEPALIVE` | on on Render, off elsewhere | Ping our own public URL so a free instance is not suspended for inactivity. It cannot prevent provider restarts, quota limits or maintenance. |
 | `RCONSOLE_KEEPALIVE_INTERVAL` | `600` | Seconds between pings (minimum 60). |
 | `RCONSOLE_KEEPALIVE_EXTRA` | - | Comma-separated extra URLs to ping as well. |
+
+### Cluster (several instances as one)
+
+| Variable | Default | What it does |
+|---|---|---|
+| `RCONSOLE_CLUSTER_KEY` | - | The shared cluster key. Setting it (or running `cluster init` / `cluster join`) turns clustering on. Whoever holds it controls every node: treat it like a root password. At least 24 characters. |
+| `RCONSOLE_CLUSTER_JOIN` | - | Comma-separated addresses of nodes to join at start (any node; the head answers). Put it on every node, including the first, so a node that lost its disk recovers from the others. |
+| `RCONSOLE_CLUSTER_NAME` | service/host name | This node's name in the cluster (a-z, 0-9, `-`, up to 24). Keep it stable across redeploys. |
+| `RCONSOLE_CLUSTER_ROLE` | `auto` | `auto` (no JOIN: found a cluster, JOIN set: join one), `head` or `member`. |
+| `RCONSOLE_CLUSTER_URL` | the public URL | The address other nodes use to reach this one (Render sets it for you; a VPS needs it). |
+| `RCONSOLE_CLUSTER_TAGS` | detected | Capability tags services can ask for with `--need`. Detected (`render, ephemeral, sleeps` or `vps, persistent, always-on`); add `name` or remove `-name`. |
+| `RCONSOLE_CLUSTER_PRIORITY` | `100` always-on, else `50` | Who becomes head when the head dies: the highest priority wins. |
+| `RCONSOLE_CLUSTER_FAILOVER` | `auto` | `auto`: with three or more nodes a majority promotes a new head when the head is gone; `manual`: only `cluster promote`. |
+| `RCONSOLE_CLUSTER_FILES` | `1` | Keep files in step between nodes. |
+| `RCONSOLE_CLUSTER_FILES_MAX_MB` | `128` | Files above this size are not copied to other nodes. |
 
 ### Backups and restore
 

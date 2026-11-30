@@ -136,7 +136,7 @@ def validate_port(port):
 
 
 # --------------------------------------------------------------- mutations
-def add(name, port, owner, public=False, rewrite=True):
+def add(name, port, owner, public=False, rewrite=True, node=None):
     """Create or update an exposure. Returns ``(ok, message)``.
 
     Link rewriting is ON by default (``rewrite=False`` is the opt-out, ``--no-rewrite``)."""
@@ -155,8 +155,29 @@ def add(name, port, owner, public=False, rewrite=True):
                       "rewrite": bool(rewrite),
                       "no_rewrite": not rewrite,
                       "created": existing["created"] if existing else int(time.time())}
+        where = node or (existing or {}).get("node") or _my_node()
+        if where:
+            data[name]["node"] = where
         _save(data)
         return True, ("updated" if existing else "created")
+
+
+def _my_node():
+    """This node's name inside a cluster (an exposed app lives on the node that created it), else ``None``."""
+    try:
+        import cluster
+        return cluster.my_name() if cluster.enabled() else None
+    except Exception:
+        return None
+
+
+def set_node(name, node):
+    """Point an exposure at another node (a service moved)."""
+    with _lock:
+        data = copy.deepcopy(_read())
+        if name in data:
+            data[name]["node"] = node
+            _save(data)
 
 
 def rewrites(e):

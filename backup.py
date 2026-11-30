@@ -94,7 +94,7 @@ def problems():
 
 def describe_target():
     if config.BACKUP_URL:
-        return _scrub(config.BACKUP_URL) + f" (branch {config.BACKUP_BRANCH})"
+        return _scrub(config.BACKUP_URL) + f" (branch {config.node_branch(config.BACKUP_BRANCH)})"
     if config.BACKUP_DIR:
         return f"folder {config.BACKUP_DIR}"
     return "not configured"
@@ -145,6 +145,9 @@ def iter_files():
         p = d / name
         if p.is_file():
             yield name, p
+    # The cluster key lets a wiped node rejoin its cluster; it only travels inside an encrypted backup.
+    if config.BACKUP_ENCRYPT and (d / "cluster.json").is_file():
+        yield "cluster.json", d / "cluster.json"
     # Dashboard settings travel with the backup, minus the secrets (they come from the environment).
     sp = _settings_copy()
     if sp:
@@ -327,7 +330,7 @@ class GitBackend:
 def backend():
     if config.BACKUP_URL:
         return GitBackend(config.BACKUP_URL, config.BACKUP_TOKEN, config.BACKUP_USER,
-                          config.BACKUP_BRANCH)
+                          config.node_branch(config.BACKUP_BRANCH))
     if config.BACKUP_DIR:
         return DirBackend(config.BACKUP_DIR)
     raise BackupError("backups are not configured")
@@ -418,7 +421,7 @@ def _biggest(n=3):
 
 
 # ---------------------------------------------------------------- restore
-_ALLOWED_TOP = set(INCLUDE_TOP) | set(RESTORE_ONLY)
+_ALLOWED_TOP = set(INCLUDE_TOP) | set(RESTORE_ONLY) | {"cluster.json"}
 
 
 def _allowed(name):

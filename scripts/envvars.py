@@ -24,6 +24,7 @@ AREAS = [
     ("services", "Services and hosted apps"),
     ("files", "Files"),
     ("keepalive", "Staying awake"),
+    ("cluster", "Cluster (several instances as one)"),
     ("backup", "Backups and restore"),
     ("storage", "Files in your GitHub repo"),
     ("update", "Updating"),
@@ -114,6 +115,30 @@ VARS = [
      "provider restarts, quota limits or maintenance.", "all"),
     ("keepalive", "RCONSOLE_KEEPALIVE_INTERVAL", "`600`", "Seconds between pings (minimum 60).", "all"),
     ("keepalive", "RCONSOLE_KEEPALIVE_EXTRA", "-", "Comma-separated extra URLs to ping as well.", "all"),
+    # ---- cluster -------------------------------------------------------------------------------
+    ("cluster", "RCONSOLE_CLUSTER_KEY", "-",
+     "The shared cluster key. Setting it (or running `cluster init` / `cluster join`) turns clustering on. "
+     "Whoever holds it controls every node: treat it like a root password. At least 24 characters.", "all"),
+    ("cluster", "RCONSOLE_CLUSTER_JOIN", "-",
+     "Comma-separated addresses of nodes to join at start (any node; the head answers). Put it on every node, "
+     "including the first, so a node that lost its disk recovers from the others.", "all"),
+    ("cluster", "RCONSOLE_CLUSTER_NAME", "service/host name",
+     "This node's name in the cluster (a-z, 0-9, `-`, up to 24). Keep it stable across redeploys.", "all"),
+    ("cluster", "RCONSOLE_CLUSTER_ROLE", "`auto`",
+     "`auto` (no JOIN: found a cluster, JOIN set: join one), `head` or `member`.", "all"),
+    ("cluster", "RCONSOLE_CLUSTER_URL", "the public URL",
+     "The address other nodes use to reach this one (Render sets it for you; a VPS needs it).", "all"),
+    ("cluster", "RCONSOLE_CLUSTER_TAGS", "detected",
+     "Capability tags services can ask for with `--need`. Detected (`render, ephemeral, sleeps` or `vps, persistent, "
+     "always-on`); add `name` or remove `-name`.", "all"),
+    ("cluster", "RCONSOLE_CLUSTER_PRIORITY", "`100` always-on, else `50`",
+     "Who becomes head when the head dies: the highest priority wins.", "all"),
+    ("cluster", "RCONSOLE_CLUSTER_FAILOVER", "`auto`",
+     "`auto`: with three or more nodes a majority promotes a new head when the head is gone; `manual`: only "
+     "`cluster promote`.", "all"),
+    ("cluster", "RCONSOLE_CLUSTER_FILES", "`1`", "Keep files in step between nodes.", "all"),
+    ("cluster", "RCONSOLE_CLUSTER_FILES_MAX_MB", "`128`",
+     "Files above this size are not copied to other nodes.", "all"),
     # ---- backup --------------------------------------------------------------------------------
     ("backup", "RCONSOLE_BACKUP_URL", "-",
      "A **private** git repository that receives the snapshots.", "all"),

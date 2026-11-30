@@ -228,3 +228,11 @@ redeploy; the update says so. Prefer the dashboard? Point the service at the new
 | Out of memory / instance restarts | 512 MB is tight. Use Alpine, stop unused services (`service stop <name>`), install one thing at a time. |
 | Service keeps restarting | `service logs <name>` shows the last output and exit code; fix the command, then `service restart <name>`. |
 | Debian rebuild takes a while after a restore | Expected: the system is re-downloaded (~1 min) and `vm setup` profiles are re-applied (a few minutes). Services retry until the VM is ready. |
+
+
+## Several free accounts as one
+
+Have two or three Render accounts (or one plus a VPS)? Join them with `cluster`: the same accounts, files and
+services on each, memory and CPU added up, and a node that wakes up empty after a redeploy refills itself from the
+others, so you need less from backups. A VPS in the cluster also keeps the Render nodes awake. See
+[docs/cluster.md](docs/cluster.md).

@@ -123,7 +123,7 @@ def status():
                  encrypted=config.STORAGE_ENCRYPT, files=files, bytes=size, pieces=pieces,
                  placeholders=len(STUBS), placeholder_bytes=sum(STUBS.values()), cache_bytes=local_bytes,
                  cache_limit=config.STORAGE_CACHE_MB * 1024 * 1024, chunk_mb=config.STORAGE_CHUNK_MB,
-                 branch=config.STORAGE_BRANCH, repo=_scrub(config.BACKUP_URL), interval=config.STORAGE_INTERVAL,
+                 branch=config.node_branch(config.STORAGE_BRANCH), repo=_scrub(config.BACKUP_URL), interval=config.STORAGE_INTERVAL,
                  running=bool(_thread and _thread.is_alive()), head=(STATE["head"] or "")[:10],
                  pinned=len(STATE["pins"]), hydrating_all=_hydrating_all, unused_pieces=len(STATE["orphans"]))
     return s
@@ -311,7 +311,7 @@ class Reader:
         self._g(["config", "remote.origin.promisor", "true"])
         spec = f"blob:limit={self.limit}" if self.limit else "blob:none"
         self._g(["config", "remote.origin.partialclonefilter", spec])
-        ref = f"+refs/heads/{config.STORAGE_BRANCH}:refs/rconsole/tip"
+        ref = f"+refs/heads/{config.node_branch(config.STORAGE_BRANCH)}:refs/rconsole/tip"
         r = self._g(["fetch", "-q", "--no-tags", "--depth=1", f"--filter={spec}", "origin", ref])
         if r.returncode != 0:
             err = (r.stderr or "").lower()
@@ -420,7 +420,7 @@ def push_commit(add, remove, extra, message):
         g(["config", "remote.origin.promisor", "true"])
         g(["config", "remote.origin.partialclonefilter", "blob:none"])
         r = g(["fetch", "-q", "--no-tags", "--depth=1", "--filter=blob:none", "origin",
-               f"+refs/heads/{config.STORAGE_BRANCH}:refs/rconsole/tip"])
+               f"+refs/heads/{config.node_branch(config.STORAGE_BRANCH)}:refs/rconsole/tip"])
         have_tip = r.returncode == 0
         if not have_tip:
             err = (r.stderr or "").lower()
@@ -452,7 +452,7 @@ def push_commit(add, remove, extra, message):
         env_msg = ["-c", "user.name=rconsole", "-c", "user.email=rconsole@localhost"]
         commit = _must(g(env_msg + ["commit-tree", tree, "-m", message]), "git commit").stdout.strip()
         timeout = max(300, int(total / (1024 * 1024) * 4))
-        _must(g(["push", "-q", "--force", "origin", f"{commit}:refs/heads/{config.STORAGE_BRANCH}"],
+        _must(g(["push", "-q", "--force", "origin", f"{commit}:refs/heads/{config.node_branch(config.STORAGE_BRANCH)}"],
                 timeout=timeout), "git push")
         return commit
 

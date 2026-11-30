@@ -9,6 +9,10 @@ rconsole/
 ├── fileops.py              # File-manager engine: compress / extract (safe, no symlink writes), properties, multi-delete, background jobs
 ├── gitstore.py             # Repo storage: files kept in the GitHub repo (pieces, encryption, placeholders) + cmd_storage.py
 ├── settings.py             # Every environment option as an editable dashboard setting (+ settingsfile.py: data/settings.json)
+├── cluster.py              # Cluster core: roster, heartbeats, head election, replicated documents, placement (+ cmd_cluster.py)
+├── clusterio.py            # Cluster transport: AES-256-GCM sealed framed messages, signed headers, replay guard, hop tokens
+├── clusterfs.py            # Cluster file sync: scan, stamps, pulled checksummed content, conflict copies
+├── clusterexec.py          # Reaching another node: cluster run, sealed terminal relay, cross-node app proxy
 ├── keepalive.py            # Self-ping of the public URL so free instances are not suspended for inactivity (+ cmd_keepalive.py)
 ├── backup.py               # Encrypted snapshots -> private git repo/folder; restore on a fresh instance (+ cmd_backup.py)
 ├── bootstrap.py            # Imported first by app.py: restores a backup BEFORE secrets are generated

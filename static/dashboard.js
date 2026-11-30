@@ -9,6 +9,7 @@
                 ["repo", "Repo storage", "cloud", 1, "Repo"], ["settings", "Settings", "sliders", 1, "Settings"],
                 ["agent", "AI agent", "spark", 0],
                 ["processes", "Processes", "list", 0], ["users", "Users", "users", 0], ["apps", "Apps", "arrows", 0],
+                ["cluster", "Cluster", "cloud", 0],
                 ["activity", "Activity", "pulse", 0], ["health", "Health", "heart", 0], ["account", "Account", "lock", 0]];
   // A normal user's dashboard: only their own account, services, apps, systems and processes.
   const USER_TABS = [["overview", "Overview", "grid", 1, "Overview"], ["services", "Services", "refresh", 1, "Services"],
@@ -461,6 +462,73 @@
       out.push(h("h2", { class: "sec" }, "Hosted apps"));
       out.push(table(["Folder", "Port", "Owner", "State", "PID"], d.hosted.map((a) => h("tr", {}, td(a.folder), td(a.port, "num"), td(a.owner),
         td(statePill(a.alive ? "running" : "stopped")), td(a.pid || "-", "num"))), "No hosted apps."));
+      return out;
+    },
+
+    async cluster(d) {
+      const out = [];
+      if (!d.enabled) {
+        out.push(h("div", { class: "card" }, h("h3", {}, "Several instances, one console"),
+          h("div", { class: "sub" }, "Join this instance with others (more Render accounts, a VPS ...). Open any of them and see the same accounts, settings, services and files; combine their memory and CPU; keep a free host awake from an always-on one. Nothing you do waits on another node: every node keeps a full local copy and syncs in the background."),
+          h("div", { class: "row", style: "margin-top:12px;gap:8px;flex-wrap:wrap" },
+            btn("Create a cluster here", () => act({ action: "cluster.init" }, { confirm: { title: "Create a cluster?", body: "This instance becomes the head. You get a key to add other instances with.", ok: "Create" } })),
+            btn("Join an existing cluster", async () => {
+              const url = await askText({ title: "Address of any node", body: "e.g. https://my-head.onrender.com", ok: "Next" });
+              if (!url) return;
+              const key = await askText({ title: "Cluster key", body: "From `cluster key` on that cluster.", type: "password", ok: "Join" });
+              if (key) act({ action: "cluster.join", url, key });
+            })),
+          d.url ? null : h("div", { class: "sub", style: "margin-top:10px" }, "This instance has no public address yet: set RCONSOLE_CLUSTER_URL (or RCONSOLE_PUBLIC_URL) so the other nodes can reach it.")));
+        return out;
+      }
+      const t = d.totals || {};
+      const pct = (a, b) => (b ? Math.round(a / b * 100) : null);
+      out.push(h("div", { class: "dgrid" },
+        meter("Nodes", `${t.up}/${t.nodes}`, `head: ${d.head} \u00b7 epoch ${d.epoch}`, t.nodes ? Math.round((t.nodes - t.up) / t.nodes * 100) : 0),
+        meter("Memory (combined)", bytes(t.ram_used), `of ${bytes(t.ram)} across ${t.up} node(s)`, pct(t.ram_used, t.ram)),
+        meter("CPUs (combined)", `${t.cpus}`, "cores or quota available", null),
+        meter("Disk (combined)", bytes(t.disk_used), `of ${bytes(t.disk)}`, pct(t.disk_used, t.disk)),
+        meter("Data", d.synced ? "in step" : "catching up", d.files && d.files.enabled ? `${d.files.files} files tracked, ${d.files.pending} waiting` : "file sync off", null)));
+      for (const w of d.warnings || []) out.push(h("div", { class: "card", style: "border-left:3px solid var(--amber,#ffcb6b)" }, w));
+      out.push(h("h2", { class: "sec" }, "Nodes ", h("small", {}, "open any of them: same accounts, same files"), h("span", { class: "sp" }), btn("Sync now", () => act({ action: "cluster.sync" }))));
+      out.push(table(["Node", "Role", "State", "#Latency", "Memory", "#CPU", "#Services", "Tags", ""], d.nodes.map((n) => {
+        const m = n.metrics || {};
+        const mp = m.mem_total ? Math.round((m.mem || 0) / m.mem_total * 100) : null;
+        return h("tr", {},
+          td([h("b", {}, n.name), n.self ? h("span", { class: "pill" }, " this node") : null, h("div", { class: "sub" }, n.url || "")]),
+          td(h("span", { class: "pill " + (n.head ? "ok" : "") }, n.head ? "head" : "member")),
+          td([h("span", { class: "pill " + ({ up: "ok", suspect: "warn", down: "bad" }[n.state] || "bad") }, n.state), n.err && n.state !== "up" ? h("div", { class: "sub" }, n.err) : null]),
+          td(n.self ? "-" : n.rtt != null ? n.rtt + " ms" : "-", "num"),
+          td(m.mem_total ? [`${bytes(m.mem || 0)} / ${bytes(m.mem_total)}`, h("div", { class: "bar " + level(mp) }, h("i", { style: `width:${Math.min(100, mp)}%` }))] : "-"),
+          td(m.cpu != null ? Math.round(m.cpu) + "% of " + m.cpus : "-", "num"),
+          td(m.svc != null ? m.svc : "-", "num"),
+          td((n.tags || []).map((x) => h("span", { class: "pill", style: "margin-right:4px" }, x))),
+          td(h("span", { class: "row", style: "gap:6px;flex-wrap:wrap" },
+            !n.self && n.state !== "down" ? h("a", { class: "b", href: `/api/cluster/hop?to=${encodeURIComponent(n.name)}` }, "Open") : null,
+            n.self && !n.head ? btn("Make head", () => act({ action: "cluster.promote" }, { confirm: { title: `Make ${n.name} the head?`, body: "The other nodes follow within seconds.", ok: "Make head" } })) : null,
+            d.is_head && !n.self ? btn("Remove", () => act({ action: "cluster.kick", name: n.name }, { confirm: `Remove ${n.name} from the cluster? It is banned from rejoining with its old identity.` }), "danger") : null)));
+      }), "No nodes."));
+      if (d.services && d.services.length) {
+        out.push(h("h2", { class: "sec" }, "Where services run"));
+        out.push(table(["Service", "Node", "Owner", "Moves if node dies", "Needs"], d.services.map((s) => h("tr", {},
+          td(s.name), td(s.node), td(s.owner), td(s.failover ? "yes" : "no"), td((s.need || []).join(", ") || "-"))), "No services."));
+      }
+      const jn = d.join || {};
+      out.push(h("h2", { class: "sec" }, "Add another node"));
+      out.push(h("div", { class: "card" },
+        h("div", { class: "sub" }, "On the new instance (a Render service, a VPS ...) set these two environment variables and deploy; it joins, copies everything and keeps in step. The key controls every node: keep it secret."),
+        h("pre", { class: "log", id: "cl-env", style: "margin-top:8px" }, jn.env ? jn.env.replace(/KEY=.*/, "KEY=\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022 (reveal to copy)") : ""),
+        h("div", { class: "row", style: "gap:8px;margin-top:8px;flex-wrap:wrap" },
+          btn("Reveal", (e) => { document.getElementById("cl-env").textContent = jn.env; e.target.remove(); }),
+          btn("Copy", async () => { try { await navigator.clipboard.writeText(jn.env); } catch (_) {} }),
+          h("span", { class: "sub" }, `key fingerprint ${d.fingerprint}`))));
+      out.push(h("h2", { class: "sec" }, "This node"));
+      out.push(h("div", { class: "row", style: "gap:8px;flex-wrap:wrap" },
+        btn("Leave the cluster", () => act({ action: "cluster.leave" }, { confirm: { title: "Leave the cluster?", body: "This node keeps a standalone copy of the data it has now.", ok: "Leave" } }), "danger")));
+      if ((d.events || []).length) {
+        out.push(h("h2", { class: "sec" }, "Recent events"));
+        out.push(table(["When", "Event"], d.events.map((e) => h("tr", {}, td(clock(e.t)), td(e.text))), "No events."));
+      }
       return out;
     },
 

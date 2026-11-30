@@ -31,7 +31,7 @@ import sandbox
 import services
 
 USAGE = """\
-service add <name> [--vm n | --host] [--cwd dir (default: where you are)] [--env K=V]... [--expose PORT:NAME [--public] [--no-rewrite]] [--no-autostart] <command…>
+service add <name> [--vm n | --host] [--node <name|auto>] [--need tag,..] [--failover] [--cwd dir (default: where you are)] [--env K=V]... [--expose PORT:NAME [--public] [--no-rewrite]] [--no-autostart] <command…>
 service list                          services and their state
 service start|stop|restart <name|all>
 service logs <name> [lines]           recent output
@@ -39,8 +39,8 @@ service rm <name>                     stop and delete
 
 Example:  service add tgbot --vm debian --cwd /root/bot python bot.py"""
 
-_VALUE_OPTS = {"--vm", "--cwd", "--env", "--expose"}
-_FLAG_OPTS = {"--host", "--no-autostart", "--no-rewrite", "--public"}
+_VALUE_OPTS = {"--vm", "--cwd", "--env", "--expose", "--node", "--need"}
+_FLAG_OPTS = {"--host", "--no-autostart", "--no-rewrite", "--public", "--failover", "--no-failover"}
 
 
 def _after(raw, pos, token):
@@ -121,6 +121,14 @@ def _target(ctx, opts):
     return None, "you have no system yet — `vm install` first, or pass --vm <name>"
 
 
+def _in_cluster():
+    try:
+        import cluster
+        return cluster.enabled()
+    except Exception:
+        return False
+
+
 def _fmt_age(s):
     if s < 120:
         return f"{s}s"
@@ -131,15 +139,19 @@ def _fmt_age(s):
 
 def _line(i):
     where = i["target"].replace("vm:", "") if i["target"] != "host" else "host"
-    dot = {"running": "●", "stopped": "○"}.get(i["state"], "◐")
+    dot = {"running": "●", "stopped": "○", "remote": "▷"}.get(i["state"], "◐")
     extra = ""
     if i["state"] == "running":
         extra = f" {_fmt_age(i['uptime'])}"
+    elif i["state"] == "remote":
+        extra = f" on {i['node']}"
     elif i["state"] in ("backoff", "restarting"):
         extra = f" retry in {i['retry_in']}s" + (f", last exit {i['last_exit']}" if i["last_exit"] is not None else "")
     exp = f" → /{i['expose'][1]}/" if i.get("expose") else ""
     if exp and (exposure.get(i["expose"][1]) or {}).get("public"):
         exp += " (public)"
+    if i.get("node") and _in_cluster():
+        where += f"@{i['node']}"
     head = f"{dot} {i['name']} — {i['state']}{extra} · {where} · restarts {i['restarts']}{exp}"
     out = [head, f"    {i['cmd']}"]
     if i["state"] in ("backoff", "starting") and i["last_error"]:
@@ -203,7 +215,15 @@ def cmd_service(ctx, args):
                 cwd = here                                  # no --cwd: start where you are now
             elif here and not cwd.startswith("/"):
                 cwd = posixpath.normpath(posixpath.join(here, cwd))   # relative --cwd
+        node = opts.get("node")
+        need = tuple(t for t in (opts.get("need") or "").split(",") if t)
+        if (node or need or opts.get("failover")) and not _in_cluster():
+            return "service: --node/--need/--failover need a cluster (see `cluster`)"
+        failover = (node == "auto" or bool(need) or bool(opts.get("failover"))) and not opts.get("no_failover")
+        if node == "auto" or need and not node:
+            node = "auto"
         ok, msg = services.add(opts["name"], user, opts["cmd"], target, cwd=cwd,
+                               node=node, need=need, failover=failover,
                                env=opts["env"], expose=expose,
                                rewrite=not opts.get("no_rewrite"),
                                public=bool(opts.get("public")),
@@ -249,6 +269,10 @@ def cmd_service(ctx, args):
             return f"service: no service called '{rest[0]}'"
         if s["owner"] != user and not admin:
             return f"service: '{rest[0]}' belongs to {s['owner']}"
+        if not services.mine(s):
+            import clusterexec
+            r = clusterexec.run_remote(s["node"], user, f"service logs {rest[0]} " + " ".join(rest[1:2]))
+            return f"[on {s['node']}]\n" + (r.get("output") or r.get("error") or "")
         n = int(rest[1]) if len(rest) > 1 and rest[1].isdigit() else 40
         text = services.logs(rest[0], n)
         i = services.info(rest[0])

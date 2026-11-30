@@ -4257,6 +4257,45 @@ function placeControls() {
   updateTargetRow();
 }
 
+// ---- cluster: switch node. Only shown when this instance is in a cluster. The latency next to each node is
+// measured from THIS browser (a no-cors request to its /healthz), so the closest node is easy to pick.
+const elNodeSel = document.getElementById("nodesel");
+const elNodeRow = document.getElementById("sm-node-row");
+async function probeNode(url) {
+  const t0 = performance.now();
+  try {
+    await fetch(url + "/healthz", { mode: "no-cors", cache: "no-store", signal: AbortSignal.timeout(4000) });
+    return Math.round(performance.now() - t0);
+  } catch (_) { return null; }
+}
+async function refreshNodes() {
+  if (!elNodeSel) return;
+  try {
+    const r = await fetch("/api/cluster/nodes", { cache: "no-store" });
+    if (!r.ok) return;
+    const d = await r.json();
+    if (!d.enabled || d.nodes.length < 2) { elNodeRow.hidden = true; return; }
+    const ms = await Promise.all(d.nodes.map((n) => (n.self ? probeNode("") : n.state === "down" ? null : probeNode(n.url))));
+    elNodeSel.textContent = "";
+    d.nodes.forEach((n, i) => {
+      const o = document.createElement("option");
+      o.value = n.self ? "" : n.name;
+      o.textContent = `${n.name}${n.head ? " (head)" : ""}${n.self ? " \u2014 here" : ""}` + (ms[i] != null ? ` \u00b7 ${ms[i]} ms` : n.state === "down" ? " \u00b7 down" : "");
+      o.disabled = !n.self && n.state === "down";
+      if (n.self) o.selected = true;
+      elNodeSel.appendChild(o);
+    });
+    elNodeRow.hidden = false;
+  } catch (_) { /* not in a cluster, or offline: the row stays hidden */ }
+}
+if (elNodeSel) {
+  elNodeSel.addEventListener("change", () => {
+    if (elNodeSel.value) location.href = "/api/cluster/hop?to=" + encodeURIComponent(elNodeSel.value);
+  });
+  refreshNodes();
+  setInterval(refreshNodes, 60000);
+}
+
 // The logout button does exactly what the `logout` command does (ends the login, keeps your
 // terminals and data so you can come back to them).
 elLogout.addEventListener("click", async () => {

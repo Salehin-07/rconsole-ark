@@ -79,7 +79,7 @@ are the user's own files. That is a convenience, not a statement that PRoot isol
 |---|---|---|
 | Session key, password pepper | `<data>/secret.key`, `<data>/pepper.key` (or the environment) | `0600`; removed from user processes |
 | Password hashes | `<data>/users.json` | `0600`, atomic writes |
-| Provider and deployment secrets (`RCONSOLE_ADMIN_PASSWORD`, `RCONSOLE_BACKUP_TOKEN`, `RCONSOLE_BACKUP_PASSPHRASE`, `RCONSOLE_UPDATE_TOKEN`) | The environment | Removed from user processes. Held by your platform's secret store. |
+| Provider and deployment secrets (`RCONSOLE_ADMIN_PASSWORD`, `RCONSOLE_BACKUP_TOKEN`, `RCONSOLE_BACKUP_PASSPHRASE`, `RCONSOLE_UPDATE_TOKEN`, `RCONSOLE_CLUSTER_KEY`) | The environment | Removed from user processes. Held by your platform's secret store. |
 | API keys saved with `sudo env`, tokens given to `service add --env` | `<data>/state/*.json`, `services.json` | `0600` **plain JSON on disk**; encrypted only inside backups. Use disk encryption if that matters. |
 | Backup snapshots | Your backup repository or folder | Encrypted with a passphrase-derived key |
 

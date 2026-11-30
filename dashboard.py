@@ -678,7 +678,7 @@ def storage(refresh=False):
             "busy": _storage["busy"], "partial": _storage["partial"]}
 
 
-SECTIONS = ("overview", "processes", "users", "systems", "apps", "activity", "health", "account")
+SECTIONS = ("overview", "processes", "users", "systems", "apps", "activity", "health", "account", "cluster")
 
 
 def view(section, actor=""):
@@ -714,7 +714,27 @@ def view(section, actor=""):
         return _agent_view(actor)
     if section == "account":
         return view_user("account", actor)
+    if section == "cluster":
+        return _cluster_view()
     raise ValueError(f"unknown section '{section}'")
+
+
+def _cluster_view():
+    """The Cluster page: nodes, combined resources, how to add one more (admins only: it shows the key)."""
+    import cluster
+    st = cluster.status()
+    st["url"] = cluster.my_url()
+    st["platform"] = config.PLATFORM or "self-hosted"
+    if st.get("enabled"):
+        k = cluster.key()
+        join = cluster.my_url()
+        st["join"] = {"url": join, "key": k,
+                      "env": f"RCONSOLE_CLUSTER_KEY={k}\nRCONSOLE_CLUSTER_JOIN={join}",
+                      "command": f"cluster join {join} {k}"}
+        st["services"] = [{"name": s["name"], "node": s.get("node") or cluster.my_name(), "owner": s["owner"],
+                           "failover": bool(s.get("failover")), "need": s.get("need") or []}
+                          for s in services.list_all()]
+    return st
 
 
 # ------------------------------------------------------------------ normal-user dashboard
@@ -1068,6 +1088,31 @@ def _perform(actor, action, data):          # noqa: C901 - a flat dispatch table
         if pid is None or not pidns.kill_proc(owner, vm, pid):
             return False, "no such process in that system", f"{owner}/{vm}:{pid}"
         return True, f"sent SIGTERM to {pid} in {owner}/{vm}", f"{owner}/{vm}:{pid}"
+    # ---- cluster
+    if action.startswith("cluster."):
+        import cluster
+        if action == "cluster.init":
+            ok, res = cluster.init()
+            return ok, ("cluster created: this node is the head" if ok else res), "cluster"
+        if action == "cluster.join":
+            ok, msg = cluster.join(str(data.get("url") or ""), str(data.get("key") or ""))
+            return ok, msg, "cluster"
+        if action == "cluster.leave":
+            ok, msg = cluster.leave()
+            return ok, msg, "cluster"
+        if action == "cluster.promote":
+            if not cluster.enabled():
+                return False, "this node is not in a cluster", "cluster"
+            cluster.promote()
+            return True, f"{cluster.my_name()} is now the head", "cluster"
+        if action == "cluster.kick":
+            ok, msg = cluster.kick(str(data.get("name") or ""))
+            return ok, msg, str(data.get("name") or "")
+        if action == "cluster.sync":
+            for p in cluster.peer_list():
+                p.last_sync = p.last_fs_sync = 0
+                p.wake.set()
+            return True, "reconciling with every node", "cluster"
     # ---- apps and backups
     if action == "expose.remove":
         name = (_need(data, "name") or "").lower()
