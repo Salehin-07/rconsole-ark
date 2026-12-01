@@ -217,6 +217,10 @@ def cmd_service(ctx, args):
                 cwd = posixpath.normpath(posixpath.join(here, cwd))   # relative --cwd
         node = opts.get("node")
         need = tuple(t for t in (opts.get("need") or "").split(",") if t)
+        if not node and not need and target == "host" and _in_cluster():
+            import clusterunified
+            if clusterunified.active():
+                node = "auto"       # unified cluster: the head places host services on the node with room
         if (node or need or opts.get("failover")) and not _in_cluster():
             return "service: --node/--need/--failover need a cluster (see `cluster`)"
         failover = (node == "auto" or bool(need) or bool(opts.get("failover"))) and not opts.get("no_failover")

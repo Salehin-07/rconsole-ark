@@ -159,6 +159,8 @@ SETTINGS = [
             help="Comma separated addresses.", placeholder="https://head.onrender.com"),
     _S("RCONSOLE_CLUSTER_NAME", "cluster", "Node name", "CLUSTER_NAME", live=False),
     _C("RCONSOLE_CLUSTER_ROLE", "cluster", "Role", "CLUSTER_ROLE", "auto", ("auto", "head", "member"), live=False),
+    _C("RCONSOLE_CLUSTER_MODE", "cluster", "Cluster mode", "CLUSTER_MODE", "replicated", ("replicated", "unified"),
+       live=False, help="Used when this node founds the cluster; afterwards the head decides (`cluster mode`)."),
     _S("RCONSOLE_CLUSTER_URL", "cluster", "This node's address", "CLUSTER_URL", live=False,
        placeholder="https://my-node.example.com"),
     _S("RCONSOLE_CLUSTER_TAGS", "cluster", "Capability tags", "CLUSTER_TAGS", live=False,

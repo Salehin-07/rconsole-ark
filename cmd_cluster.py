@@ -4,14 +4,15 @@
 
     cluster                      status: head, nodes, combined resources
     cluster nodes                one line per node (state, latency, memory, services)
-    cluster init                 make this node the first node of a new cluster (admin)
+    cluster init [--unified]     make this node the first node of a new cluster (admin); --unified: one front door
+    cluster mode [replicated|unified]   show or change how the cluster works (admin, head only)
     cluster join <url> <key>     join the cluster whose head (or any node) is at <url> (admin)
     cluster key                  show the cluster key (admin; whoever has it controls every node)
     cluster leave                leave the cluster; this node keeps its data as a standalone copy (admin)
     cluster promote              make this node the head (admin)
     cluster kick <node>          remove a node (admin, head only)
-    cluster run <node> <cmd…>    run one command on another node, as you
-    cluster shell <node> [host|vm|vm:<id>]   interactive terminal on another node
+    cluster run <node|auto> <cmd…>    run one command on another node (auto: the one with the most room), as you
+    cluster shell <node|auto> [host|vm|vm:<id>]   interactive terminal on another node
     cluster sync                 reconcile with every node right now
 """
 
@@ -36,7 +37,8 @@ def _status():
                 "  cluster init            start a new one here (then add nodes with `cluster join`)\n"
                 "  cluster join <url> <key>  join an existing one\n\nSee docs/cluster.md.")
     t = st["totals"]
-    lines = [f"Cluster · this node: {st['name']}{' (head)' if st['is_head'] else ''} · head: {st['head']} · epoch {st['epoch']}",
+    lines = [f"Cluster · this node: {st['name']}{' (head)' if st['is_head'] else ''} · head: {st['head']} · epoch {st['epoch']}"
+             f" · mode: {st.get('mode', 'replicated')}",
              f"  nodes   : {t['up']}/{t['nodes']} up",
              f"  memory  : {_mb(t['ram_used'])} used of {_mb(t['ram'])} combined",
              f"  cpu     : {t['cpus']} CPUs combined",
@@ -68,6 +70,14 @@ def _nodes(st=None):
     return "\n".join(rows)
 
 
+def _resolve(name):
+    """``auto`` means the node with the most free capacity."""
+    if name != "auto":
+        return name
+    import clusterunified
+    return clusterunified.best()
+
+
 @commands.command("cluster")
 def cmd_cluster(ctx, args):
     import cluster
@@ -82,11 +92,21 @@ def cmd_cluster(ctx, args):
         return _nodes()
     if sub in ("init", "join", "key", "leave", "promote", "kick") and not admin:
         return f"cluster {sub}: only admins can do that."
+    if sub == "mode":
+        import clusterunified
+        if not rest:
+            return (f"cluster mode: {clusterunified.mode()}\n"
+                    "  replicated  every node keeps its own full copy and serves it\n"
+                    "  unified     the head is the only front door; members forward to it and take their config from it")
+        if not admin:
+            return "cluster mode: only admins can change it."
+        return f"cluster: {clusterunified.set_mode(rest[0])[1]}"
     if sub == "init":
-        ok, res = cluster.init()
+        uni = "--unified" in rest
+        ok, res = cluster.init(mode="unified" if uni else None)
         if not ok:
             return f"cluster: {res}"
-        return (f"Cluster created; this node ({cluster.my_name()}) is the head.\n\n"
+        return (f"Cluster created ({'unified' if uni else __import__('clusterunified').mode()} mode); this node ({cluster.my_name()}) is the head.\n\n"
                 f"Key (keep it secret: it controls every node):\n  {res}\n\n"
                 "Add a node, on the other instance:\n"
                 f"  cluster join {cluster.my_url()} {res}\n"
@@ -123,8 +143,10 @@ def cmd_cluster(ctx, args):
     if sub == "run":
         if len(rest) < 2:
             return "usage: cluster run <node> <command…>"
-        node, cmd = rest[0], ctx.get("raw", "").split(None, 3)
+        node, cmd = _resolve(rest[0]), ctx.get("raw", "").split(None, 3)
         cmd = " ".join(cmd[3:]) if len(cmd) > 3 else " ".join(rest[1:])
+        if node is None:
+            return "cluster: no node is up that can take it"
         if node == cluster.my_name():
             return "cluster: that is this node; just run the command."
         import clusterexec
@@ -133,7 +155,9 @@ def cmd_cluster(ctx, args):
     if sub == "shell":
         if not rest:
             return "usage: cluster shell <node> [host|vm|vm:<id>]"
-        node = rest[0]
+        node = _resolve(rest[0])
+        if node is None:
+            return "cluster: no node is up that can take it"
         if node == cluster.my_name():
             return "cluster: that is this node; use `shell` (admins) or `vm shell`."
         if cluster.get_peer(node) is None:

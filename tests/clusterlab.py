@@ -40,8 +40,9 @@ def wait_for(fn, timeout=30, every=0.3, what="condition"):
 
 
 class Node:
-    def __init__(self, lab, name, join=(), key=KEY, role="auto"):
+    def __init__(self, lab, name, join=(), key=KEY, role="auto", env=None):
         self.lab, self.name, self.join, self.key, self.role = lab, name, tuple(join), key, role
+        self.extra_env = dict(env or {})
         self.port = free_port()
         self.url = f"http://127.0.0.1:{self.port}"
         self.data = lab.dir / name / "data"
@@ -58,7 +59,7 @@ class Node:
                "RCONSOLE_ADMIN_PASSWORD": ADMIN[1], "RCONSOLE_CLUSTER_KEY": self.key,
                "RCONSOLE_CLUSTER_NAME": self.name, "RCONSOLE_CLUSTER_URL": self.url,
                "RCONSOLE_CLUSTER_ROLE": self.role, "RCONSOLE_CLUSTER_JOIN": ",".join(self.join),
-               "RCONSOLE_KEEPALIVE": "0", "PYTHONUNBUFFERED": "1"}
+               "RCONSOLE_KEEPALIVE": "0", "PYTHONUNBUFFERED": "1", **self.extra_env}
         (self.lab.dir / "home").mkdir(exist_ok=True)
         self.proc = subprocess.Popen([sys.executable, str(ROOT / "tests" / "clusternode.py")], env=env,
                                      stdout=self._open_log(), stderr=subprocess.STDOUT, cwd=ROOT,

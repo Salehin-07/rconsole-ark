@@ -314,6 +314,25 @@ def _public_exposure_request():
 
 
 @app.before_request
+def unified_gate():
+    """Unified cluster mode: a member forwards everything to the head; the head accepts what a member forwarded
+    (and takes the real client address from its signed header). Does nothing outside a unified cluster."""
+    if not cluster.enabled():
+        return
+    import clusterunified
+    hdr = request.headers.get(clusterunified.HEADER)
+    if hdr:
+        target = request.full_path.rstrip("?") if request.query_string else request.path
+        if not clusterunified.accept(request.environ, request.method, target, hdr):
+            return {"error": "bad gateway signature"}, 403
+        return
+    if not clusterunified.is_gateway() or clusterunified.exempt(request):
+        return
+    body, status, headers = clusterunified.forward(request)
+    return Response(body, status=status, headers=headers)
+
+
+@app.before_request
 def guard():
     # Allow login page, health probe and static assets without a session.
     if request.endpoint in ("login", "static", "healthz", "cluster_op", "cluster_sso", "cluster_pty"):
@@ -1710,6 +1729,9 @@ def _ws_notice(ws, text):
 
 @sock.route("/ws")
 def ws_terminal(ws):
+    import clusterunified
+    if clusterunified.is_gateway() and not request.headers.get(clusterunified.HEADER):
+        return clusterunified.relay_ws(ws, request)      # unified mode: the head runs every terminal
     if "username" not in session:
         return
     username = session["username"]

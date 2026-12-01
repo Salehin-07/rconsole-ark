@@ -664,6 +664,8 @@ def _hb_meta():
             "rv": int(_load().get("roster_v") or 0), "fresh": not bootstrapped()}
     if am_head():
         meta["roster"] = roster()
+        meta["mode"] = _load().get("mode") or config.CLUSTER_MODE
+        meta["mode_v"] = int(_load().get("mode_v") or 0)
     return meta
 
 
@@ -698,6 +700,9 @@ def _note_peer(p, m, rtt=None):
     if m.get("t"):
         p.skew = round(float(m["t"]) - time.time() + ((rtt or 0) / 2000), 2)
     _merge_head(m)
+    if p.name == head_name() and m.get("mode") and not am_head():
+        import clusterunified
+        clusterunified.adopt_mode(m)
 
 
 def _merge_head(m):
@@ -744,15 +749,27 @@ def _send_push(p):
         p.fresh = True
 
 
+def _uni_head():
+    import clusterunified
+    return clusterunified.active() and am_head()
+
+
+def _uni_gateway():
+    import clusterunified
+    return clusterunified.is_gateway()
+
+
 def _sync_docs(p):
-    """Digest mismatch: swap ``key -> stamp`` indexes, take what the peer has newer, send what we have newer."""
+    """Digest mismatch: swap ``key -> stamp`` indexes, take what the peer has newer, send what we have newer.
+    (Unified mode: the head never takes documents from a member.)"""
     idx = {}
     with _lock:
         for name in DOCS:
             idx[name] = {k: e[0] for k, e in _meta["docs"].get(name, {}).items()}
     r = clusterio.call(keys(), my_name(), p.url, "sync", {"idx": idx}, timeout=(3.05, 30))
     r.read_all()
-    apply_docs(r.meta.get("newer"))
+    if not _uni_head():
+        apply_docs(r.meta.get("newer"))
     want = r.meta.get("want") or []
     if want:
         out = []
@@ -784,6 +801,8 @@ def _worker(p):
             continue
         now = time.monotonic()
         try:
+            if _uni_gateway():
+                p.out_docs.clear()
             if (p.out_docs or p.out_fs) and not getattr(p, "fresh", False):
                 _send_push(p)
             if now >= nxt:
@@ -793,7 +812,12 @@ def _worker(p):
                     mine = digests()
                     if any(m.get("dig", {}).get(n) != mine.get(n) for n in DOCS) and now - p.last_sync > 4:
                         p.last_sync = now
-                        _sync_docs(p)
+                        if _uni_gateway():
+                            if p.name == head_name():
+                                import clusterunified
+                                clusterunified.pull(force=True)
+                        else:
+                            _sync_docs(p)
                     try:
                         import clusterfs
                         clusterfs.after_heartbeat(p, m)
@@ -910,7 +934,11 @@ def free_mem(name):
 
 def pick_node(need=(), exclude=(), prefer="local"):
     """Where should a new service run? The node that satisfies ``need`` (tags), is up, and has the most free
-    memory. ``prefer="local"`` keeps work on this node (no extra hop) unless it is short of memory."""
+    memory. ``prefer="local"`` keeps work on this node (no extra hop) unless it is short of memory.
+    In unified mode the work goes to the node with the most free capacity (see clusterunified.best)."""
+    import clusterunified
+    if clusterunified.active():
+        return clusterunified.best(need, exclude)
     need = {t.strip().lower() for t in need if t.strip()}
     cands = []
     for name in usable_nodes():
@@ -958,7 +986,7 @@ def _op_hb(meta, body, node):
 def _op_push(meta, body, node):
     if not bootstrapped():
         return {"fresh": True}, None
-    n = apply_docs(meta.get("docs"))
+    n = 0 if _uni_head() else apply_docs(meta.get("docs"))
     try:
         import clusterfs
         clusterfs.on_entries(node, meta.get("fs") or [])
@@ -1001,7 +1029,8 @@ def _op_snapshot(meta, body, node):
     if not bootstrapped():
         raise OpError("this node has not synced yet", 503)
     snap = snapshot()
-    snap.update(epoch=epoch(), head=head_name(), roster=roster(), rv=int(_load().get("roster_v") or 0))
+    snap.update(epoch=epoch(), head=head_name(), roster=roster(), rv=int(_load().get("roster_v") or 0),
+                mode=_load().get("mode") or config.CLUSTER_MODE, mode_v=int(_load().get("mode_v") or 0))
     return snap, None
 
 
@@ -1086,7 +1115,7 @@ def _must_url():
     return None
 
 
-def init(new_key=None):
+def init(new_key=None, mode=None):
     """Found a cluster on this node (``cluster init``). Returns ``(ok, message_or_key)``."""
     if enabled() and bootstrapped():
         return False, "this node is already in a cluster (`cluster leave` first)"
@@ -1102,7 +1131,8 @@ def init(new_key=None):
         ident = (my_name(), my_id())
         cf.clear()
         cf.update(key=k, name=ident[0], id=ident[1], epoch=1, head=my_name(), roster_v=1, origin=True,
-                  bootstrapped=True, roster={my_name(): _roster_entry()})
+                  bootstrapped=True, roster={my_name(): _roster_entry()},
+                  mode=mode if mode in ("replicated", "unified") else config.CLUSTER_MODE, mode_v=1)
         _save()
     _adopt_orphans()
     baseline(origin_now=True)
@@ -1117,7 +1147,7 @@ def _found():
     cf = _load()
     with _lock:
         cf.update(epoch=int(cf.get("epoch") or 1), head=my_name(), roster_v=1, origin=True, bootstrapped=True,
-                  roster={my_name(): _roster_entry()})
+                  roster={my_name(): _roster_entry()}, mode=config.CLUSTER_MODE, mode_v=1)
         _save()
     _adopt_orphans()
     baseline(origin_now=True)
@@ -1189,6 +1219,8 @@ def _join_once(seed_url):
         if err:
             return False, err
         mirror(snap)
+        import clusterunified
+        clusterunified.adopt_mode(snap)
         with _lock:
             cf.update(bootstrapped=True, origin=False)
             _save()
@@ -1334,7 +1366,9 @@ def status():
         fs = clusterfs.status()
     except Exception:
         pass
+    import clusterunified
     return {"enabled": True, "name": my_name(), "head": head_name(), "epoch": epoch(), "is_head": am_head(),
+            "mode": clusterunified.mode(),
             "fingerprint": clusterio.fingerprint(key()), "nodes": nodes, "totals": aggregate(), "warnings": warn,
             "events": [{"t": t, "text": x} for t, x in reversed(_events[-15:])], "bootstrapped": bootstrapped(),
             "files": fs, "synced": all(n.get("synced", True) for n in nodes if not n["self"]),
@@ -1358,7 +1392,7 @@ def _seeds():
 
 def _main_loop():
     t_start = time.time()
-    last_save = last_head = last_elect = 0.0
+    last_save = last_head = last_elect = last_pull = 0.0
     seeded_fallback = False
     while not _stop.is_set():
         try:
@@ -1382,9 +1416,16 @@ def _main_loop():
                 if not bootstrapped():
                     _stop.wait(10)
                     continue
-            new = scan_docs()
-            if new:
-                _queue(new)
+            if _uni_gateway():
+                import clusterunified
+                if time.time() - last_pull > 3:
+                    last_pull = time.time()
+                    if clusterunified.pull_due():
+                        clusterunified.pull()
+            else:
+                new = scan_docs()
+                if new:
+                    _queue(new)
             now = time.time()
             if now - last_elect > 3:
                 last_elect = now

@@ -215,6 +215,9 @@ CLUSTER_KEY = (os.environ.get("RCONSOLE_CLUSTER_KEY") or "").strip()
 CLUSTER_JOIN = tuple(u.strip().rstrip("/") for u in (os.environ.get("RCONSOLE_CLUSTER_JOIN") or "").split(",")
                      if u.strip())
 CLUSTER_NAME = (os.environ.get("RCONSOLE_CLUSTER_NAME") or "").strip()
+CLUSTER_MODE = (os.environ.get("RCONSOLE_CLUSTER_MODE") or "replicated").strip().lower()
+if CLUSTER_MODE not in ("replicated", "unified"):
+    CLUSTER_MODE = "replicated"
 CLUSTER_ROLE = (os.environ.get("RCONSOLE_CLUSTER_ROLE") or "auto").strip().lower()
 if CLUSTER_ROLE not in ("auto", "head", "member"):
     CLUSTER_ROLE = "auto"

@@ -125,6 +125,7 @@ Other secrets are different: values you save with `sudo env` or `service add --e
 | `RCONSOLE_CLUSTER_JOIN` | - | Comma-separated addresses of nodes to join at start (any node; the head answers). Put it on every node, including the first, so a node that lost its disk recovers from the others. |
 | `RCONSOLE_CLUSTER_NAME` | service/host name | This node's name in the cluster (a-z, 0-9, `-`, up to 24). Keep it stable across redeploys. |
 | `RCONSOLE_CLUSTER_ROLE` | `auto` | `auto` (no JOIN: found a cluster, JOIN set: join one), `head` or `member`. |
+| `RCONSOLE_CLUSTER_MODE` | `replicated` | `replicated`: every node serves its own full copy. `unified`: the head is the only front door, members forward every request to it and take all configuration from it, and the head places services on the node with the most room. Read on the node that founds the cluster; afterwards the head decides (`cluster mode`). |
 | `RCONSOLE_CLUSTER_URL` | the public URL | The address other nodes use to reach this one (Render sets it for you; a VPS needs it). |
 | `RCONSOLE_CLUSTER_TAGS` | detected | Capability tags services can ask for with `--need`. Detected (`render, ephemeral, sleeps` or `vps, persistent, always-on`); add `name` or remove `-name`. |
 | `RCONSOLE_CLUSTER_PRIORITY` | `100` always-on, else `50` | Who becomes head when the head dies: the highest priority wins. |

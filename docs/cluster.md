@@ -14,6 +14,45 @@ another node when its node dies.
         full local copy of accounts, settings, services, apps and files on each
 ```
 
+## Two modes: replicated and unified
+
+| | **replicated** (default) | **unified** (v1.6.1) |
+|---|---|---|
+| Open any node's URL | that node serves its own full copy | **the head's console**, whichever address you typed |
+| Where config lives | on every node, merged (newest change wins) | **on the head only**, copied one way to members; a member's copy is overwritten |
+| Latency | zero extra: the request never leaves the node | one hop member → head for requests that arrive at a member (stream, keep-alive pool); none when you use the head's address |
+| Where work runs | where you put it | the head **places it** on the node with the most free capacity |
+| Pick it when | nodes are far apart, or any node must keep working alone | you want one machine's worth of address, config and control, with more compute behind it |
+
+Choose at creation: `cluster init --unified`, or `RCONSOLE_CLUSTER_MODE=unified` on the node that founds the
+cluster; change later with `cluster mode unified|replicated` (admin, on the head). Members learn the mode from
+the head, so only the head needs it.
+
+**What "unified" does**
+
+* **One address.** A member forwards every page, API call, upload, download, terminal (websocket) and app request to
+  the head and returns the head's answer unchanged: same login, same files, same apps, same URL path. The head
+  sees the real client address (carried in a signed header; only a holder of the cluster key can set it).
+  A member itself answers only `/healthz` (so platform health checks and keep-alive still work), `/static`,
+  node-to-node traffic and **public** apps that live on that very node.
+* **The head controls everything.** Accounts, passwords, settings, services and exposures are copied head → members
+  and never back; edit them through any address (you are on the head) and every node follows within seconds.
+  Files still sync both ways, because a service on a member writes files the head must see.
+* **Compute adds up.** `service add` of a **host** service has no `--node`? It becomes `--node auto --failover`:
+  placed on the node with the most free RAM (scaled by CPUs, lowered by busy CPU). The head keeps a 128 MB reserve
+  because it carries every request, so it only gets work when the others are fuller. `cluster run auto <cmd>` and
+  `cluster shell auto` do the same for one-off commands and terminals; `cluster` shows the combined RAM/CPU/disk.
+  Services that run in a system (`--vm`) stay where the system is (systems are per node); give them `--node auto`
+  to let them move to a node that has that system.
+* **If the head dies.** With three or more nodes a member is promoted automatically and becomes the front door;
+  with two, run `cluster promote` on the survivor. While no head answers, a member shows a self-refreshing
+  "waking up" page (503). Sessions are signed per node, so after a head change you log in once more, unless every
+  node has the same `RCONSOLE_SECRET`.
+
+Trade-offs, honestly: members cost an extra hop for what you open through them (the head's own address is as fast as
+ever); the head's 0.1 CPU is the front door, so keep heavy work off it (that is what placement is for); a member that
+cannot reach the head cannot serve the console.
+
 ## How it stays fast
 
 **The request path never leaves the node you are on.** Every node keeps a *full local copy* of everything you can
@@ -87,9 +126,10 @@ deletion beats nothing: if you edited a file that was deleted elsewhere in the m
 ## Day to day
 
 ```
-cluster                          status, combined memory/CPU, warnings
+cluster                          status, mode, combined memory/CPU, warnings
+cluster mode [replicated|unified]  show or change the mode (admin, head)
 cluster nodes                    one line per node
-cluster run bravo <command>      run one command on another node, as you
+cluster run bravo <command>      run one command on another node, as you (`auto`: the node with the most room)
 cluster shell bravo [host|vm]    a terminal on another node (it lives there: closing the browser does not end it)
 cluster sync                     reconcile with every node now
 cluster promote                  make this node the head

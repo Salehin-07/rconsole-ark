@@ -126,6 +126,10 @@ VARS = [
      "This node's name in the cluster (a-z, 0-9, `-`, up to 24). Keep it stable across redeploys.", "all"),
     ("cluster", "RCONSOLE_CLUSTER_ROLE", "`auto`",
      "`auto` (no JOIN: found a cluster, JOIN set: join one), `head` or `member`.", "all"),
+    ("cluster", "RCONSOLE_CLUSTER_MODE", "`replicated`",
+     "`replicated`: every node serves its own full copy. `unified`: the head is the only front door, members forward "
+     "every request to it and take all configuration from it, and the head places services on the node with the most "
+     "room. Read on the node that founds the cluster; afterwards the head decides (`cluster mode`).", "all"),
     ("cluster", "RCONSOLE_CLUSTER_URL", "the public URL",
      "The address other nodes use to reach this one (Render sets it for you; a VPS needs it).", "all"),
     ("cluster", "RCONSOLE_CLUSTER_TAGS", "detected",

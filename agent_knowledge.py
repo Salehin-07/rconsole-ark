@@ -53,7 +53,7 @@ programs with bash background=true while developing.
 (`--public` for admins). To keep it running across crashes and restarts use `service add <name> [--vm v] [--cwd dir] \
 [--env K=V] [--expose PORT:NAME [--public]] <command>` (service list/logs/start/stop/restart/rm). Frameworks need a prefix-aware base \
 path or relative links because the app is served under /<name>/.
-- `cluster` joins several Rconsole instances (Render accounts, a VPS) into one: shared accounts, files and services, `cluster run <node> <cmd>`, `cluster shell <node>`, `service add --node/--need/--failover`; docs/cluster.md.
+- `cluster` joins several Rconsole instances (Render accounts, a VPS) into one: shared accounts, files and services, `cluster run <node> <cmd>`, `cluster shell <node>`, `service add --node/--need/--failover`; two modes (`cluster mode replicated|unified`): in unified every node forwards to the head and the head places services (`cluster run auto`); docs/cluster.md.
 - Free hosting sleeps and wipes its disk on redeploy: `keepalive` keeps it awake; `storage` keeps files in a GitHub repo; \
 `backup` makes encrypted backups that restore on a fresh instance. Work only survives a redeploy if the person has set \
 one of these up.

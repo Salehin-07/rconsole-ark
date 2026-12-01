@@ -3,6 +3,27 @@
 All notable changes. The format follows [Keep a Changelog](https://keepachangelog.com/); versions follow
 [Semantic Versioning](https://semver.org/).
 
+## 1.6.1 — 2026-12-01
+
+### Added
+- **Unified cluster mode** (`cluster init --unified`, `RCONSOLE_CLUSTER_MODE=unified`, `cluster mode unified|replicated`).
+  The existing mode is unchanged and stays the default; choose per cluster. In unified mode all instances act as one:
+  - **One front door.** A member forwards every request (pages, API, uploads, downloads, terminal websockets, apps) to
+    the head over a pooled keep-alive connection and returns its answer unchanged; the head sees the real client
+    address through an HMAC-signed header. Members answer only `/healthz`, `/static`, node-to-node traffic and public
+    apps that live on them. If no head answers, a member shows a self-refreshing 503 page until failover.
+  - **The head controls everything.** Accounts, settings, services and exposures are copied head → members only and a
+    member's copy is overwritten; the head ignores documents pushed by members. Files still sync both ways.
+  - **Compute adds up.** Host services without `--node` are placed (`auto`, with failover) on the node with the most
+    free capacity (RAM x CPUs, minus busy CPU; the head keeps a 128 MB reserve); `cluster run auto` and
+    `cluster shell auto` do the same for one-off work. The mode is chosen on the head and adopted by members.
+  - Tests: `tests/test_cluster_unified.py` (signed header, placement, mode) and `tests/test_cluster_unified_live.py`
+    (three real processes: forwarding, one login across nodes, placement, head failover).
+
+### Changed
+- The replicated mode (v1.6.0 behaviour) is untouched and remains the default; `cluster` and `cluster init` now show
+  the mode, and `cluster run` / `cluster shell` accept `auto` as the node.
+
 ## 1.6.0 — 2026-12-01
 
 ### Added
