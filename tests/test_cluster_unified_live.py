@@ -59,8 +59,8 @@ class UnifiedLive(unittest.TestCase):
         self.assertEqual(s.get(self.b.url + "/api/tabs", timeout=10).status_code, 200)
 
     def test_04_files_written_through_a_member_land_on_the_head(self):
-        self.assertTrue(self.b.write_file("/home/rconsole/via-member.txt", "hello").ok)
-        self.assertEqual(self.a.read_file("/home/rconsole/via-member.txt"), "hello")
+        self.assertTrue(self.b.write_file("unified/via-member.txt", "hello").ok)
+        self.assertEqual(self.a.read_file("unified/via-member.txt"), "hello")
 
     def test_05_host_services_are_placed_on_nodes_with_room_not_the_head(self):
         out = self.b.run("service add w1 --host sleep 600")
