@@ -17,8 +17,30 @@ All notable changes. The format follows [Keep a Changelog](https://keepachangelo
   - **Compute adds up.** Host services without `--node` are placed (`auto`, with failover) on the node with the most
     free capacity (RAM x CPUs, minus busy CPU; the head keeps a 128 MB reserve); `cluster run auto` and
     `cluster shell auto` do the same for one-off work. The mode is chosen on the head and adopted by members.
-  - Tests: `tests/test_cluster_unified.py` (signed header, placement, mode) and `tests/test_cluster_unified_live.py`
-    (three real processes: forwarding, one login across nodes, placement, head failover).
+  - Tests: `tests/test_cluster_unified.py` (signed header, placement, mode), `tests/test_cluster_unified_live.py`
+    (three real processes: forwarding, one login across nodes, placement, head failover) and
+    `tests/test_cluster_recovery_live.py` (blank-disk head, typed key vs environment key, backup restore).
+
+### Fixed
+- **`cluster join` answered 401 with the right key.** A key typed into `cluster join` / `cluster init` lost to an older
+  `RCONSOLE_CLUSTER_KEY` in the environment. It is now pinned for as long as the environment still holds the value it
+  held then (change the environment and the environment wins again). A refused key now says so, shows both key
+  fingerprints (`cluster` shows this node's), and tells you what to check; a node with no cluster says it was probably
+  redeployed without its key.
+- **A member could not reconnect after the head was redeployed.** The head came back on a blank disk, founded a new
+  cluster and answered 403, and the member never rejoined. A member now re-seeds a head that forgot the cluster
+  (roster, epoch, mode, accounts, settings, services), or asks to be added again if the head has an older roster.
+- **The cluster was not restored from the backup repository.** On a blank disk the restore looked at the plain branch
+  while a clustered node writes `<branch>-<node>`, and it kept a placeholder `cluster.json` instead of restoring the
+  real one. Restore now tries every branch the node may have used and replaces a placeholder, so the node remembers
+  its cluster (key, roster, mode) after a redeploy.
+
+### Added
+- **One backup repository for the whole cluster.** A member without backup settings of its own uses the head's
+  repository automatically (sealed by the cluster key, encrypted repos only, each node writes its own branch). This
+  holds in both modes, follows a changed token or passphrase, and `cluster` shows where each node backs up.
+- A backup is pushed shortly after the cluster's own state changes (init, join, promote, mode), so a redeploy right
+  after cannot lose it.
 
 ### Changed
 - The replicated mode (v1.6.0 behaviour) is untouched and remains the default; `cluster` and `cluster init` now show

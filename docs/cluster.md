@@ -53,6 +53,25 @@ Trade-offs, honestly: members cost an extra hop for what you open through them (
 ever); the head's 0.1 CPU is the front door, so keep heavy work off it (that is what placement is for); a member that
 cannot reach the head cannot serve the console.
 
+## Remembering the cluster
+
+A node keeps its cluster (key, roster, mode, who is head) in `cluster.json`. On hosts without a disk that file
+disappears at every redeploy, so Rconsole makes sure the cluster is remembered anyway:
+
+* **Backup repository.** `cluster.json` travels inside the encrypted backup, and a backup is pushed a few seconds after
+  anything about the cluster changes. On a blank disk the restore tries the node's own branch
+  (`<branch>-<node>`) before the plain one and puts the cluster back before anything starts.
+* **One repository for everyone.** If the head has a backup repository (`RCONSOLE_BACKUP_URL` + token +
+  passphrase), members that have none of their own use it automatically, in replicated and unified mode alike, each
+  writing its own branch. A changed token or passphrase on the head reaches them within a heartbeat; `cluster` shows
+  `backup: head's repo`. A node with its own `RCONSOLE_BACKUP_*` keeps it. Only encrypted git repositories are shared.
+* **No backup repository?** Give the head `RCONSOLE_CLUSTER_KEY` and the same `RCONSOLE_CLUSTER_NAME` (Render's service
+  name is used if you set none). If it comes back blank, the first member that reaches it re-seeds it with the roster,
+  accounts, settings and services it holds. Without a key in the environment and without a backup there is nothing to
+  recover from: `cluster init` makes a new key.
+* **Joining with a key.** The key you pass to `cluster join` wins over an older `RCONSOLE_CLUSTER_KEY` for as long as
+  that variable is unchanged. If a node is refused, the message shows both key fingerprints; they must match.
+
 ## How it stays fast
 
 **The request path never leaves the node you are on.** Every node keeps a *full local copy* of everything you can

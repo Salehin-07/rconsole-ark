@@ -77,6 +77,7 @@ def set_mode(new):
         cf["mode_v"] = int(cf.get("mode_v") or 0) + 1
         cluster._save()
     cluster.event(f"mode is now {new}")
+    cluster._backup_soon()
     for p in cluster.peer_list():
         p.wake.set()
     return True, f"cluster mode is now {new}"

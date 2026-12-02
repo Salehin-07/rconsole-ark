@@ -6,6 +6,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 os.chdir(ROOT)
 sys.path.insert(0, str(ROOT))
+import bootstrap  # noqa: E402,F401  - restores a backup first, exactly like app.py does
 import cluster  # noqa: E402
 import clusterfs  # noqa: E402
 

@@ -336,6 +336,31 @@ def backend():
     raise BackupError("backups are not configured")
 
 
+def restore_backends():
+    """Where a blank node looks for its snapshot, best first. In a cluster each node writes its own branch, but a
+    blank disk does not know yet that it was in one (``cluster.json`` is part of what it is restoring), so every
+    branch it could have used is tried before the plain one."""
+    if config.BACKUP_URL:
+        try:
+            import cluster
+            names = cluster.restore_branches(config.BACKUP_BRANCH)
+        except Exception:
+            names = [config.BACKUP_BRANCH]
+        return [GitBackend(config.BACKUP_URL, config.BACKUP_TOKEN, config.BACKUP_USER, b) for b in names]
+    if config.BACKUP_DIR:
+        return [DirBackend(config.BACKUP_DIR)]
+    raise BackupError("backups are not configured")
+
+
+def _cluster_json_is_blank(path):
+    """True when ``cluster.json`` holds only an identity (name/id): a fresh disk that has not joined anything."""
+    try:
+        d = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return True
+    return not (isinstance(d, dict) and (d.get("bootstrapped") or d.get("roster")))
+
+
 # ----------------------------------------------------------------- backup
 def make_archive(dest):
     """Write the snapshot tarball to ``dest``. Returns ``(files, bytes_uncompressed)``."""
@@ -452,22 +477,31 @@ def restore(force=False, timeout=GIT_TIMEOUT):
             return False, "; ".join(bad)
         try:
             with tempfile.TemporaryDirectory(prefix="rc-rs-") as tmp:
-                be = backend()
-                blob = be.pull(tmp, timeout=timeout) if isinstance(be, GitBackend) else be.pull(tmp)
+                blob = None
+                for be in restore_backends():
+                    blob = be.pull(tmp, timeout=timeout) if isinstance(be, GitBackend) else be.pull(tmp)
+                    if blob is not None:
+                        break
                 if blob is None:
                     return False, "no backup found yet at " + describe_target()
                 tar = Path(tmp) / "snapshot.tar.gz"
                 decrypt_file(blob, tar, config.BACKUP_PASSPHRASE)
                 n = skipped = 0
+                restored_cluster = False
+                kept = []
                 config.ensure_private_dir(config.DATA_DIR)
                 with tarfile.open(tar, "r:gz") as tf:
                     for m in tf:
                         if not m.isfile() or not _allowed(m.name):
                             continue
                         dest = config.DATA_DIR / m.name
-                        if dest.exists() and not force:
+                        if dest.exists() and not force and not (
+                                m.name == "cluster.json" and _cluster_json_is_blank(dest)):
                             skipped += 1
+                            kept.append(m.name)
                             continue
+                        if m.name == "cluster.json":
+                            restored_cluster = True
                         dest.parent.mkdir(parents=True, exist_ok=True)
                         src = tf.extractfile(m)
                         part = dest.with_name(dest.name + ".rcpart")
@@ -477,8 +511,14 @@ def restore(force=False, timeout=GIT_TIMEOUT):
                         os.replace(part, dest)
                         n += 1
             _status.update(restored=time.time())
+            if restored_cluster:
+                try:
+                    import cluster
+                    cluster.reload()            # the node remembers its cluster again
+                except Exception:
+                    pass
             return True, f"restored {n} files from {describe_target()}" + \
-                (f" ({skipped} already present, kept)" if skipped else "")
+                (f" ({skipped} already present, kept: {', '.join(kept[:6])})" if skipped else "")
         except BackupError as e:
             return False, _scrub(str(e))
         except (OSError, tarfile.TarError) as e:

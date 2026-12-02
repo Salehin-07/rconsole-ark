@@ -144,8 +144,23 @@ def _save_meta(force=False):
 
 
 def key():
-    """The cluster key (the environment / dashboard setting wins over the file ``cluster init`` wrote)."""
-    return (config.CLUSTER_KEY or _load().get("key") or "").strip()
+    """The cluster key. The environment / dashboard setting wins over the file ``cluster init`` wrote, except for
+    a key typed into ``cluster join`` / ``cluster init``: that one is pinned for as long as the environment still
+    holds the value it held then (change the environment and the environment wins again)."""
+    cf = _load()
+    if cf.get("key_pin") and cf.get("key") and (config.CLUSTER_KEY or "") == cf.get("pin_env", ""):
+        return cf["key"].strip()
+    return (config.CLUSTER_KEY or cf.get("key") or "").strip()
+
+
+def _pin_key(cf, k):
+    """Remember that ``k`` was given explicitly (call under ``_lock``)."""
+    cf["key"] = k.strip()
+    if config.CLUSTER_KEY and config.CLUSTER_KEY.strip() != k.strip():
+        cf["key_pin"], cf["pin_env"] = True, config.CLUSTER_KEY
+    else:
+        cf.pop("key_pin", None)
+        cf.pop("pin_env", None)
 
 
 def enabled():
@@ -666,6 +681,7 @@ def _hb_meta():
         meta["roster"] = roster()
         meta["mode"] = _load().get("mode") or config.CLUSTER_MODE
         meta["mode_v"] = int(_load().get("mode_v") or 0)
+        meta["bkh"] = _backup_hash()
     return meta
 
 
@@ -808,6 +824,9 @@ def _worker(p):
             if now >= nxt:
                 nxt = now + (HB_INTERVAL if p.fails == 0 else min(30, HB_INTERVAL * (1 + p.fails)))
                 m = _send_hb(p)
+                if (p.name == head_name() and not am_head() and not _own_backup()
+                        and m.get("bkh", "") != (_load().get("bk_hash") or "")):
+                    _pull_backup(p)
                 if bootstrapped() and not getattr(p, "fresh", False):
                     mine = digests()
                     if any(m.get("dig", {}).get(n) != mine.get(n) for n in DOCS) and now - p.last_sync > 4:
@@ -831,6 +850,16 @@ def _worker(p):
             p.err = str(e)[:160]
             if p.fails == 3 and p.state() != "up":
                 event(f"{p.name} is not answering ({p.err})")
+            st = getattr(e, "status", None)
+            if p.name == head_name() and not am_head() and st in (403, 404) and now - getattr(p, "last_recover", 0) > 15:
+                p.last_recover = now
+                if st == 404:
+                    p.err = "the head has no cluster (redeployed without its key?): give it RCONSOLE_CLUSTER_KEY or a backup repo"
+                else:
+                    try:
+                        _recover_head(p)
+                    except (clusterio.PeerError, clusterio.ClusterAuthError) as e2:
+                        p.err = f"recovering the head failed: {e2}"[:160]
         except Exception as e:                     # a worker must never die
             p.fails += 1
             p.err = f"{type(e).__name__}: {e}"[:160]
@@ -859,6 +888,7 @@ def promote(self_only=True):
         _save()
     event(f"this node is now head (epoch {cf['epoch']})")
     _sync_peers()
+    _backup_soon()
     for p in peer_list():
         p.wake.set()
     return True
@@ -1030,7 +1060,8 @@ def _op_snapshot(meta, body, node):
         raise OpError("this node has not synced yet", 503)
     snap = snapshot()
     snap.update(epoch=epoch(), head=head_name(), roster=roster(), rv=int(_load().get("roster_v") or 0),
-                mode=_load().get("mode") or config.CLUSTER_MODE, mode_v=int(_load().get("mode_v") or 0))
+                mode=_load().get("mode") or config.CLUSTER_MODE, mode_v=int(_load().get("mode_v") or 0),
+                bk=_backup_share(), bkh=_backup_hash())
     return snap, None
 
 
@@ -1066,7 +1097,156 @@ def _op_join(meta, body, node):
         _save()
     event(f"{name} joined")
     _sync_peers()
+    _backup_soon()
     return {"epoch": epoch(), "head": head_name(), "roster": roster(), "rv": int(cf["roster_v"])}, None
+
+
+@op("reseed")
+def _op_reseed(meta, body, node):
+    """A member that remembers the cluster tells a head that forgot it (redeployed on a blank disk) who is who.
+    Accepted only by the head the member names, only while that head knows nobody else, and only with the key."""
+    if not am_head() or meta.get("head") != my_name():
+        raise OpError("this node is not the head the sender expects", 409)
+    if len(roster()) > 1 or (bootstrapped() and node in roster()):
+        raise OpError("this head already has a roster: rejoin instead", 409)
+    snap = meta.get("snap") or {}
+    err = adopt_pepper(snap.get("pepper"))
+    if err:
+        raise OpError(err, 409)
+    cf = _load()
+    with _lock:
+        ros = {n: v for n, v in (meta.get("roster") or {}).items() if isinstance(v, dict)}
+        ros[my_name()] = _roster_entry()
+        cf.update(roster=ros, head=my_name(), bootstrapped=True, origin=True,
+                  epoch=max(int(meta.get("epoch") or 1), epoch()) + 1,
+                  roster_v=max(int(meta.get("rv") or 0), int(cf.get("roster_v") or 0)) + 1)
+        if meta.get("mode") in ("replicated", "unified"):
+            cf["mode"], cf["mode_v"] = meta["mode"], int(meta.get("mode_v") or 0) + 1
+        _save()
+    mirror(snap)
+    _save_meta(True)
+    event(f"restored the cluster from {node} after this node lost its state ({len(roster())} nodes)")
+    _sync_peers()
+    for p in peer_list():
+        p.wake.set()
+    _backup_soon()
+    return {"ok": True}, None
+
+
+def _recover_head(p):
+    """The head answered 403 (unknown node / not in this cluster): it forgot us. Re-seed it from what we know;
+    if it has a roster of its own (restored from an older backup) just ask to be added again."""
+    try:
+        r = clusterio.call(keys(), my_name(), p.url, "reseed",
+                           {"head": head_name(), "epoch": epoch(), "rv": int(_load().get("roster_v") or 0),
+                            "roster": roster(), "snap": snapshot(), "mode": _load().get("mode"),
+                            "mode_v": int(_load().get("mode_v") or 0)}, timeout=(5, 60))
+        r.read_all()
+        event(f"{p.name} had forgotten the cluster: re-seeded it")
+    except clusterio.PeerError as e:
+        if getattr(e, "status", None) != 409:
+            raise
+        r = clusterio.call(keys(), my_name(), p.url, "join", {"me": me()}, timeout=(5, 30))
+        r.read_all()
+        event(f"{p.name} did not know this node: asked to be added again")
+    p.fails, p.err = 0, ""
+    p.wake.set()
+
+
+_bk_timer = None
+
+
+def _backup_soon(delay=15):
+    """Push a backup shortly after the cluster's own state changed, so a redeploy right after cannot lose it."""
+    global _bk_timer
+    try:
+        import backup
+        if not backup.configured():
+            return
+    except Exception:
+        return
+    with _lock:
+        if _bk_timer is not None:
+            return
+
+        def go():
+            global _bk_timer
+            try:
+                backup.backup_now(force=True, reason="cluster")
+            finally:
+                with _lock:
+                    _bk_timer = None
+        _bk_timer = threading.Timer(delay, go)
+        _bk_timer.daemon = True
+        _bk_timer.start()
+
+
+def _backup_share():
+    """What the head hands to members so the whole cluster backs up to the head's repository (each node writes
+    its own branch). Only an encrypted git repo with a token is ever shared."""
+    if not (config.BACKUP_URL and config.BACKUP_TOKEN and config.BACKUP_ENCRYPT and config.BACKUP_PASSPHRASE):
+        return None
+    return {"url": config.BACKUP_URL, "token": config.BACKUP_TOKEN, "user": config.BACKUP_USER,
+            "passphrase": config.BACKUP_PASSPHRASE, "branch": config.BACKUP_BRANCH}
+
+
+def _backup_hash():
+    b = _backup_share()
+    return hashlib.sha256(json.dumps(b, sort_keys=True).encode()).hexdigest()[:12] if b else ""
+
+
+def _own_backup():
+    """Does this node have a backup destination of its own (environment)? Then the head's is not adopted."""
+    return bool(os.environ.get("RCONSOLE_BACKUP_URL") or os.environ.get("RCONSOLE_BACKUP_DIR"))
+
+
+def adopt_backup(bk, h=""):
+    """Member: use the head's backup repository (unless this node has its own). Returns True if applied."""
+    if am_head() or _own_backup():
+        return False
+    cf = _load()
+    if not bk:
+        if cf.get("bk"):
+            with _lock:
+                cf.pop("bk", None)
+                cf.pop("bk_hash", None)
+                _save()
+            config.BACKUP_URL = config.BACKUP_TOKEN = config.BACKUP_PASSPHRASE = ""
+        return False
+    if not all(isinstance(bk.get(x), str) for x in ("url", "token", "passphrase")):
+        return False
+    with _lock:
+        cf["bk"], cf["bk_hash"] = bk, h or ""
+        _save()
+    _apply_backup(bk)
+    return True
+
+
+def _apply_backup(bk):
+    config.BACKUP_URL, config.BACKUP_TOKEN = bk["url"], bk["token"]
+    config.BACKUP_USER, config.BACKUP_PASSPHRASE = bk.get("user") or "x-access-token", bk["passphrase"]
+    config.BACKUP_ENCRYPT = True
+    config.BACKUP_BRANCH = bk.get("branch") or "rconsole-backup"
+    try:
+        import backup
+        backup.start_background()
+        event("using the head's backup repository (this node writes its own branch)")
+        _backup_soon(30)
+    except Exception:
+        pass
+
+
+def _pull_backup(p):
+    r = clusterio.call(keys(), my_name(), p.url, "bkcfg", {}, timeout=(5, 20))
+    r.read_all()
+    adopt_backup(r.meta.get("bk"), r.meta.get("bkh", ""))
+
+
+@op("bkcfg")
+def _op_bkcfg(meta, body, node):
+    if node not in roster():
+        raise OpError("not in this cluster", 403)
+    return {"bk": _backup_share(), "bkh": _backup_hash()}, None
 
 
 @op("leave")
@@ -1130,15 +1310,17 @@ def init(new_key=None, mode=None):
     with _lock:
         ident = (my_name(), my_id())
         cf.clear()
-        cf.update(key=k, name=ident[0], id=ident[1], epoch=1, head=my_name(), roster_v=1, origin=True,
+        cf.update(name=ident[0], id=ident[1], epoch=1, head=my_name(), roster_v=1, origin=True,
                   bootstrapped=True, roster={my_name(): _roster_entry()},
                   mode=mode if mode in ("replicated", "unified") else config.CLUSTER_MODE, mode_v=1)
+        _pin_key(cf, k)
         _save()
     _adopt_orphans()
     baseline(origin_now=True)
     _save_meta(True)
     start()
     event("cluster created")
+    _backup_soon()
     return True, k
 
 
@@ -1183,7 +1365,7 @@ def join(seed_url, k=None, wait=40):
     with _lock:
         cf.pop("left", None)
         if k:
-            cf["key"] = k.strip()
+            _pin_key(cf, k)
         _save()
     ok, msg = _join_once(seed_url)
     if ok:
@@ -1221,9 +1403,11 @@ def _join_once(seed_url):
         mirror(snap)
         import clusterunified
         clusterunified.adopt_mode(snap)
+        adopt_backup(snap.get("bk"), snap.get("bkh", ""))
         with _lock:
             cf.update(bootstrapped=True, origin=False)
             _save()
+        _backup_soon()
         _save_meta(True)
         _sync_peers()
         event(f"joined the cluster (head {m['head']})")
@@ -1231,6 +1415,13 @@ def _join_once(seed_url):
     except clusterio.ClusterAuthError as e:
         return False, f"could not authenticate: {e}"
     except clusterio.PeerError as e:
+        if getattr(e, "status", None) == 401:
+            return False, (f"{url} refused the key ({e}). Your key's fingerprint is {clusterio.fingerprint(key())}; "
+                           "they must match. Copy the key again from `cluster init` on the head "
+                           "(or its RCONSOLE_CLUSTER_KEY), without spaces or quotes.")
+        if getattr(e, "status", None) == 404:
+            return False, (f"{url} is up but has no cluster: it was probably redeployed without its cluster key. "
+                           "Give it RCONSOLE_CLUSTER_KEY (the same key) or a backup repository, then try again.")
         return False, f"could not reach {url}: {e}"
     except (KeyError, ValueError, TypeError) as e:
         return False, f"unexpected answer from {url}: {e}"
@@ -1290,6 +1481,27 @@ def kick(name):
         pass
     _remove_node(name, ban=True)
     return True, f"{name} removed and banned (to cut it off for good, change the cluster key on the others)"
+
+
+def candidate_names():
+    """Names this node may have had in a cluster, without writing anything (used to find its backup branch on a
+    blank disk, before ``cluster.json`` is restored)."""
+    env = os.environ
+    out = []
+    for n in (config.CLUSTER_NAME, (_load().get("name") if _loaded else ""), env.get("RENDER_SERVICE_NAME"),
+              env.get("FLY_APP_NAME"), socket.gethostname()):
+        n = _sanitize(n)
+        if n and n not in out:
+            out.append(n)
+    return out
+
+
+def restore_branches(branch):
+    """Branches to look at, best first, when restoring on a blank disk: this node's cluster branch under each name
+    it may have had, then the plain one (a backup made before it joined a cluster)."""
+    out = [f"{branch}-{n}"[:100] for n in candidate_names()]
+    out.append(branch)
+    return list(dict.fromkeys(out))
 
 
 def node_branch(branch):
@@ -1368,7 +1580,9 @@ def status():
         pass
     import clusterunified
     return {"enabled": True, "name": my_name(), "head": head_name(), "epoch": epoch(), "is_head": am_head(),
-            "mode": clusterunified.mode(),
+            "mode": clusterunified.mode(), "key_fp": clusterio.fingerprint(key()),
+            "backup": ("own" if _own_backup() else "head's repo" if _load().get("bk") else
+                       "head's repo (set up)" if config.BACKUP_URL and am_head() else "none"),
             "fingerprint": clusterio.fingerprint(key()), "nodes": nodes, "totals": aggregate(), "warnings": warn,
             "events": [{"t": t, "text": x} for t, x in reversed(_events[-15:])], "bootstrapped": bootstrapped(),
             "files": fs, "synced": all(n.get("synced", True) for n in nodes if not n["self"]),
@@ -1450,6 +1664,8 @@ def start():
         if _started:
             return True
     cf = _load()
+    if cf.get("bk") and not _own_backup() and not config.BACKUP_URL and not am_head():
+        _apply_backup(cf["bk"])
     mine = my_name()
     founded = False
     with _lock:
@@ -1530,7 +1746,8 @@ def handle(opname, method, path, headers, read):
     try:
         node, nh, ts = clusterio.verify_request(keys(), method, path, headers)
     except clusterio.ClusterAuthError as e:
-        return 401, {"Content-Type": "application/json"}, iter([_json.dumps({"error": str(e)}).encode()])
+        return 401, {"Content-Type": "application/json"}, iter(
+            [_json.dumps({"error": str(e), "fp": clusterio.fingerprint(key())}).encode()])
     fn = OPS.get(opname)
     if fn is None:
         return 404, {"Content-Type": "application/json"}, iter([b'{"error":"unknown operation"}'])

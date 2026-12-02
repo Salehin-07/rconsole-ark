@@ -39,6 +39,8 @@ def _status():
     t = st["totals"]
     lines = [f"Cluster · this node: {st['name']}{' (head)' if st['is_head'] else ''} · head: {st['head']} · epoch {st['epoch']}"
              f" · mode: {st.get('mode', 'replicated')}",
+             f"  key     : fingerprint {st.get('key_fp', '?')} (every node must show the same)",
+             f"  backup  : {st.get('backup', 'none')}",
              f"  nodes   : {t['up']}/{t['nodes']} up",
              f"  memory  : {_mb(t['ram_used'])} used of {_mb(t['ram'])} combined",
              f"  cpu     : {t['cpus']} CPUs combined",

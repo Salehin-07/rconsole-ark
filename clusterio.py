@@ -269,7 +269,10 @@ def call(keys, me, url, op, meta=None, body=None, timeout=(3.05, 20)):
     if r.status_code != 200:
         msg = ""
         try:
-            msg = (r.json() or {}).get("error", "")
+            j = r.json() or {}
+            msg = j.get("error", "")
+            if j.get("fp"):
+                msg += f" [key fingerprint of that cluster: {j['fp']}]"
         except ValueError:
             pass
         r.close()
