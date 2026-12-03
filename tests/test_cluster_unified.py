@@ -20,7 +20,7 @@ class SignedHeader(unittest.TestCase):
             self.addCleanup(p.stop)
 
     def test_valid_header_sets_client_address_host_scheme(self):
-        v = cu.sign(None, "203.0.113.9", "bravo.example.com", "https", "GET", "/api/x?a=1")
+        v = cu.sign("203.0.113.9", "bravo.example.com", "https", "GET", "/api/x?a=1")
         env = {}
         self.assertTrue(cu.accept(env, "GET", "/api/x?a=1", v))
         self.assertEqual(env["REMOTE_ADDR"], "203.0.113.9")
@@ -28,7 +28,7 @@ class SignedHeader(unittest.TestCase):
         self.assertEqual(env["wsgi.url_scheme"], "https")
 
     def test_tampering_is_rejected(self):
-        v = cu.sign(None, "203.0.113.9", "h", "https", "GET", "/a")
+        v = cu.sign("203.0.113.9", "h", "https", "GET", "/a")
         self.assertFalse(cu.accept({}, "POST", "/a", v))           # method
         self.assertFalse(cu.accept({}, "GET", "/b", v))            # path
         self.assertFalse(cu.accept({}, "GET", "/a", v.replace("203.0.113.9", "10.0.0.1")))
@@ -36,11 +36,11 @@ class SignedHeader(unittest.TestCase):
 
     def test_old_header_is_rejected(self):
         with mock.patch.object(cu.time, "time", return_value=time.time() - 3600):
-            v = cu.sign(None, "1.2.3.4", "h", "http", "GET", "/a")
+            v = cu.sign("1.2.3.4", "h", "http", "GET", "/a")
         self.assertFalse(cu.accept({}, "GET", "/a", v))
 
     def test_other_cluster_key_is_rejected(self):
-        v = cu.sign(None, "1.2.3.4", "h", "http", "GET", "/a")
+        v = cu.sign("1.2.3.4", "h", "http", "GET", "/a")
         with mock.patch.object(cluster, "keys", return_value=(b"x" * 32, b"y" * 32)):
             self.assertFalse(cu.accept({}, "GET", "/a", v))
 

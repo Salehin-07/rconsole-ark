@@ -3,6 +3,23 @@
 All notable changes. The format follows [Keep a Changelog](https://keepachangelog.com/); versions follow
 [Semantic Versioning](https://semver.org/).
 
+## 1.6.2 — 2026-12-03
+
+### Added
+- A regression test for continuously written files in repo storage (`tests/test_storage.py`).
+
+### Fixed
+- **Latency / CPU:** repo storage re-armed its own wake-up whenever any file had been written in the last 2 s, so a
+  service that writes continuously (a log, a SQLite file) kept the whole-tree scan running back to back and starved
+  the console. Scans are now spaced by at least 3 s (and 10x the cost of the last scan), and every command's "kick"
+  is coalesced the same way. A file that never stops changing is stored after 60 s instead of never.
+- **Cluster file sync:** the workspace scan no longer runs right after every command on a big tree; its pause between
+  scans grows with its cost (40x instead of 20x) and kicked scans respect a cost-based gap.
+
+### Removed
+- Dead code and unused declarations (`agent_store.clear_all`, `agent_knowledge.command_names`, unused parameters of
+  `cluster.promote` / `clusterunified.sign`, unused `global`/`nonlocal` lines in `gitstore`).
+
 ## 1.6.1 — 2026-12-01
 
 ### Added

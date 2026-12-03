@@ -270,13 +270,6 @@ def fork(user, sid, upto=None):
     return new
 
 
-def clear_all(user):
-    shutil.rmtree(user_dir(user), ignore_errors=True)
-    with _lock:
-        for k in [k for k in _cache if k[0] == user]:
-            _cache.pop(k, None)
-
-
 # ------------------------------------------------------------------------------------ checkpoints
 def cp_dir(user, sid):
     return user_dir(user) / "checkpoints" / sid

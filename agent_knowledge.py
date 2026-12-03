@@ -150,9 +150,3 @@ def docs(topic, cap=9000):
         return ("No section is named that. Sections that mention it: "
                 + "; ".join(f"{h} ({fn})" for fn, h in loose[:12]) + ". Ask again with one of those names.")
     return "Nothing found. Try a command name from `help`."
-
-
-def command_names():
-    """Every console command registered in the code (used by the consistency test)."""
-    import commands
-    return sorted(commands.COMMANDS)

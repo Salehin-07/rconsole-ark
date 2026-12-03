@@ -295,6 +295,16 @@ class SafetyTests(StoreBase):
         self.assertTrue(hot)
         self.assertEqual(puts, [])
 
+    def test_a_file_that_never_stops_changing_is_stored_after_a_while(self):
+        (self.ws / "busy.log").write_text("x")
+        puts, _d, _r, hot = gitstore._scan()
+        self.assertTrue(hot)
+        for k in list(gitstore._hot_since):              # pretend it has been "hot" for over a minute
+            gitstore._hot_since[k] -= gitstore.HOT_MAX + 1
+        (self.ws / "busy.log").write_text("xy")
+        puts, _d, _r, hot = gitstore._scan()
+        self.assertIn("busy.log", [p[0].rsplit("/", 1)[-1] for p in puts])
+
     def test_moved_placeholder_keeps_the_data(self):
         data = os.urandom(1_500_000)
         (self.ws / "m.bin").write_bytes(data)

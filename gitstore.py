@@ -53,6 +53,9 @@ PBKDF2_ITER = 200_000
 GIT_TIMEOUT = 180
 BATCH_BYTES = 150 * 1024 * 1024         # most new data sent in one push (bounds the temporary disk use)
 HOT_SECONDS = 2.0                        # a file written this recently is still being written: wait
+HOT_MAX = 60.0                           # ...but a file that stays "hot" this long (a log) is stored anyway
+MIN_GAP = 3.0                            # never start two scans closer than this (and 10x the last scan's duration)
+_hot_since = {}                          # key -> when it was first seen hot
 VM_PREFIXES = ("home", "srv", "data")    # folders of a VM's root filesystem that are stored in the repo
 SKIP_DIRS = {"node_modules", "__pycache__", ".venv", "venv", ".cache", ".npm", ".rustup", ".gradle", ".m2",
              "site-packages"}
@@ -821,8 +824,14 @@ def _scan():
                             and (rec.get("ok") or rec.get("stub")):
                         continue
                     if _is_hot(st):
-                        hot = True
-                        continue
+                        first = _hot_since.setdefault(key, now)
+                        if now - first < HOT_MAX:
+                            hot = True
+                            continue
+                        # written without a pause for a minute (a log, a database): store a snapshot anyway;
+                        # the per-file cool-down (_last_up) keeps that from happening more than now and then
+                    elif _hot_since:
+                        _hot_since.pop(key, None)
                     if st.st_size <= 1024:
                         try:
                             with open(e.path, "rb") as f:
@@ -837,6 +846,9 @@ def _scan():
                     if cd > now:
                         continue
                     puts.append((key, "f", e.path, {}))
+    if len(_hot_since) > 5000:
+        for k in [k for k in _hot_since if k not in seen_keys]:
+            _hot_since.pop(k, None)
     dels = []
     with _lock:
         for key, rec in local.items():
@@ -973,7 +985,7 @@ def _apply(puts, dels, reason):
             staged_all.pop(c, None)
 
     def flush(final=False):
-        nonlocal staged_all, staged_bytes, man, blobs, pending_local, batch_prev
+        nonlocal staged_all, staged_bytes, pending_local, batch_prev
         if not staged_all and not batch_prev and not final:
             return
         # 0. re-read every piece that is about to be sent and check it is exactly what its id says
@@ -1655,7 +1667,6 @@ def pin(host_path, on=True):
 
 def settings_changed(_value=None):
     """Hook for the dashboard: something in the storage settings changed."""
-    global _hydrating_all
     if not git_ok():
         return
     if wanted() and not problems():
@@ -1669,7 +1680,6 @@ def settings_changed(_value=None):
 
 def _enable():
     """Switched to github storage from the dashboard: bring remote files down, then upload what is local."""
-    global _booted
     if not _booted:
         bootstrap()
     else:
@@ -1683,12 +1693,18 @@ def _enable():
 
 # ----------------------------------------------------------------------------- background thread
 def _loop():
-    global _blocked
+    last_end, gap = 0.0, MIN_GAP
     while not _stop.is_set():
         _wake.wait(config.STORAGE_INTERVAL)
-        _wake.clear()
         if _stop.is_set():
             return
+        # Coalesce wake-ups (every command kicks us, and files that are still being written re-arm us):
+        # a full scan of the tree is not free on a small CPU, so keep a gap that grows with its cost.
+        pause = last_end + gap - time.time()
+        if pause > 0 and _stop.wait(pause):
+            return
+        _wake.clear()
+        t0 = time.time()
         try:
             if _blocked:
                 _retry_boot()
@@ -1696,6 +1712,8 @@ def _loop():
                 sync_once("scheduled")
         except Exception:
             pass
+        last_end = time.time()
+        gap = max(MIN_GAP, (last_end - t0) * 10)
 
 
 def start_background():

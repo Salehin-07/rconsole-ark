@@ -876,7 +876,7 @@ def best_candidate(exclude=()):
     return min(cands)[2]
 
 
-def promote(self_only=True):
+def promote():
     """Become head under a new epoch (``cluster promote``; also the automatic failover)."""
     cf = _load()
     with _lock:

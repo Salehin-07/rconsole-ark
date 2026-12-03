@@ -107,7 +107,7 @@ def _sig(ts, ip, host, scheme, method, target):
     return hmac.new(_mac(), msg, hashlib.sha256).hexdigest()
 
 
-def sign(request_like, ip, host, scheme, method, target):
+def sign(ip, host, scheme, method, target):
     ts = str(int(time.time()))
     return f"{ts}|{ip}|{host}|{scheme}|{_sig(ts, ip, host, scheme, method, target)}"
 
@@ -211,7 +211,7 @@ def forward(request):
     host = request.host
     headers = {k: v for k, v in request.headers.items() if k.lower() not in _HOP}
     headers["Accept-Encoding"] = "identity"
-    headers[HEADER] = sign(None, ip, host, scheme, request.method, target)
+    headers[HEADER] = sign(ip, host, scheme, request.method, target)
     clen = request.content_length
     data = _Body(request.stream, clen) if clen else None
     try:
@@ -257,7 +257,7 @@ def relay_ws(ws, request):
     scheme = request.headers.get("X-Forwarded-Proto", request.scheme).split(",")[0].strip()
     scheme = scheme if scheme in ("http", "https") else "http"
     hdrs = {"Cookie": request.headers.get("Cookie", ""),
-            HEADER: sign(None, request.remote_addr or "", request.host, scheme, "GET", target)}
+            HEADER: sign(request.remote_addr or "", request.host, scheme, "GET", target)}
     origin = f"{'https' if u.scheme == 'https' else 'http'}://{request.host}"
     hdrs["Origin"] = origin
     try:

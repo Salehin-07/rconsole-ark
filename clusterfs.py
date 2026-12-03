@@ -537,6 +537,7 @@ def _scan_loop():
     import cluster
     last_save = 0.0
     wait = MIN_INTERVAL
+    last_end, gap = 0.0, 2.0
     while not _stop.is_set():
         _kick.wait(wait)
         kicked = _kick.is_set()
@@ -547,11 +548,14 @@ def _scan_loop():
             continue
         try:
             if kicked:
-                _stop.wait(0.4)                         # let a burst of file operations finish
+                # every console command kicks us: let a burst of file operations finish, and never rescan the whole
+                # tree more often than its cost allows (a big workspace on a small CPU costs real latency)
+                _stop.wait(max(0.4, last_end + gap - time.monotonic()))
             out, dt = scan()
             if out:
                 cluster._queue([], out)
-            wait = max(MIN_INTERVAL, dt * 20)           # a slow disk is scanned less often
+            last_end, gap = time.monotonic(), max(2.0, dt * 10)
+            wait = max(MIN_INTERVAL, dt * 40)           # a slow disk is scanned less often
             if time.time() - last_save > 20:
                 last_save = time.time()
                 save_meta()

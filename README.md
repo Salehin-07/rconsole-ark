@@ -11,7 +11,7 @@
 > 🧾 **What's new** → [CHANGELOG.md](CHANGELOG.md) ·
 > ⬇️ **Self-host from a release** → [Releases](../../releases)
 
-**Version 1.6.1** · MIT licensed · made by Md Abu Salehin
+**Version 1.6.2** · MIT licensed · made by Md Abu Salehin
 
 **Free to host. Linux environments (PRoot) with a terminal, a file manager and a code editor, in any browser, phone included.**
 
