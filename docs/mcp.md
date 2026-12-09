@@ -83,7 +83,10 @@ is enough for most commands.
 
 ## Notes
 
-- Tokens live in `data/mcp.json` (hashes only) and are included in encrypted backups.
+- Tokens live in `data/mcp.json` (hashes only). With [backups](backup.md) set up, every token change is uploaded to your
+  backup repo **immediately**, and a restart on a fresh disk restores the tokens. Without backups, a host whose disk is
+  wiped on restart (Render free) loses its tokens; the dashboard warns about it. Usage counters (last used, calls) are
+  kept apart and are not backed up.
 - In a [cluster](cluster.md) every node answers `/mcp`; tokens are per node (in unified mode members forward to the head).
 - Commands run with a 60 s default timeout (600 max). Use `background: true` for servers and watchers, then
   `bash_output`.

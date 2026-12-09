@@ -503,3 +503,52 @@ class AutoTargetTests(McpBase):
             self.assertIsNone(m._auto_target("alice"))
         with mock.patch.object(sandbox, "resolve", return_value=object()):
             self.assertIsNone(m._auto_target("alice"))
+
+
+class PersistenceTests(McpBase):
+    def test_changes_trigger_an_immediate_backup(self):
+        from unittest import mock
+        import backup
+        calls = []
+        with mock.patch.object(backup, "configured", return_value=True), \
+                mock.patch.object(backup, "backup_now", side_effect=lambda **k: calls.append(k) or (True, "ok")):
+            tok = self.token()
+            for _ in range(100):
+                if calls:
+                    break
+                time.sleep(0.02)
+            self.assertEqual(calls[0].get("reason"), "mcp")
+            n = len(calls)
+            m.revoke(tok[4:12])
+            for _ in range(100):
+                if len(calls) > n:
+                    break
+                time.sleep(0.02)
+            self.assertGreater(len(calls), n)
+
+    def test_no_backup_attempt_when_not_configured(self):
+        from unittest import mock
+        import backup
+        with mock.patch.object(backup, "configured", return_value=False), \
+                mock.patch.object(backup, "backup_now") as bn:
+            self.token()
+            time.sleep(0.1)
+            bn.assert_not_called()
+
+    def test_usage_counters_stay_out_of_the_backed_up_file(self):
+        tok = self.token()
+        self.rpc(tok, "ping")
+        self.assertEqual(m.list_tokens()[0]["calls"], 1)
+        saved = json.loads((config.DATA_DIR / "mcp.json").read_text())["tokens"][tok[4:12]]
+        self.assertNotIn("calls", saved)
+        self.assertNotIn("last_used", saved)
+        self.assertNotIn("mcp-usage.json", __import__("backup").INCLUDE_TOP)
+
+    def test_restore_brings_tokens_back_private(self):
+        import backup
+        self.assertIn("mcp.json", backup.INCLUDE_TOP)
+        tok = self.token()
+        (config.DATA_DIR / "mcp.json").unlink()
+        m.reload()
+        self.assertEqual(self.rpc(tok, "ping").status_code, 401)
+        m.revoke(None)

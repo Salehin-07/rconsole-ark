@@ -66,7 +66,8 @@ _TARGET_OK = re.compile(r"^(auto|host|vm:[A-Za-z0-9._-]{1,32})$")
 
 _lock = threading.RLock()
 _db = None                                     # cached {"tokens": {id: record}}
-_last_flush = 0.0
+_usage = None                                  # token id -> {"last_used", "last_ip", "calls"}; its own file, not backed up
+_usage_flush = 0.0
 _throttle = auth.LoginThrottle()
 _calls = {}                                    # token id -> deque of call times (rate limit)
 _busy = collections.Counter()                  # token id -> calls running now
@@ -98,24 +99,47 @@ def _load():
         return _db
 
 
-def _save():
-    """Write the token file atomically, owner-only. Raises ``OSError`` if the disk is unusable."""
-    global _last_flush
-    p = _path()
+def _write_private(p, obj):
     p.parent.mkdir(parents=True, exist_ok=True)
     tmp = p.with_name(f".{p.name}.{secrets.token_hex(4)}.tmp")
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w", encoding="utf-8") as f:
-        json.dump({"version": 1, "tokens": _load()["tokens"]}, f, indent=1, sort_keys=True)
+        json.dump(obj, f, indent=1, sort_keys=True)
     os.replace(tmp, p)
-    _last_flush = time.time()
+
+
+def _save():
+    """Write the token file atomically, owner-only, then get it into the backup at once.
+
+    On free hosting the disk is wiped on every restart, and the scheduled backup may be minutes away: a token made a
+    moment before a restart would be gone. Raises ``OSError`` if the disk is unusable.
+    """
+    _write_private(_path(), {"version": 1, "tokens": _load()["tokens"]})
+    _backup_soon()
+
+
+def _backup_soon():
+    try:
+        import backup
+        if not backup.configured():
+            return
+    except Exception:                                  # noqa: BLE001 - a backup problem never blocks a token change
+        return
+
+    def run():
+        try:
+            backup.backup_now(reason="mcp")
+        except Exception:                              # noqa: BLE001
+            pass
+    threading.Thread(target=run, name="mcp-backup", daemon=True).start()
 
 
 def reload():
     """Forget the cached token file (after a backup restore or in tests)."""
-    global _db
+    global _db, _usage
     with _lock:
         _db = None
+        _usage = None
 
 
 def enabled():
@@ -219,8 +243,7 @@ def create_token(actor, fields, ttl_days=30):
         secret = secrets.token_urlsafe(32)
         now = time.time()
         rec = dict(clean, id=tid, hash=hashlib.sha256(secret.encode()).hexdigest(), enabled=True, created=now,
-                   created_by=str(actor or ""), expires=(now + ttl * 86400) if ttl else 0,
-                   last_used=0, last_ip="", calls=0)
+                   created_by=str(actor or ""), expires=(now + ttl * 86400) if ttl else 0)
         db["tokens"][tid] = rec
         try:
             _save()
@@ -270,6 +293,7 @@ def revoke(tid=None):
         ids = list(db["tokens"]) if tid is None else ([tid] if tid in db["tokens"] else [])
         for i in ids:
             del db["tokens"][i]
+            _usage_load().pop(i, None)
             _purge_runtime(i)
         if ids:
             try:
@@ -304,7 +328,9 @@ def public(rec):
     """A token record as the dashboard may see it (never the hash)."""
     now = time.time()
     r = {k: rec.get(k) for k in ("id", "name", "user", "preset", "approval", "console", "target", "ips", "rate",
-                                 "enabled", "created", "created_by", "expires", "last_used", "last_ip", "calls")}
+                                 "enabled", "created", "created_by", "expires")}
+    u = _usage_load().get(rec["id"]) or {}
+    r.update(last_used=u.get("last_used", 0), last_ip=u.get("last_ip", ""), calls=u.get("calls", 0))
     r["expired"] = bool(rec.get("expires") and rec["expires"] < now)
     r["user_ok"] = auth.get_user(rec["user"]) is not None
     r["risk"] = risk(rec)
@@ -317,17 +343,33 @@ def list_tokens():
         return sorted((public(t) for t in _load()["tokens"].values()), key=lambda t: t["created"])
 
 
+def _usage_path():
+    return Path(config.DATA_DIR) / "mcp-usage.json"
+
+
+def _usage_load():
+    global _usage
+    if _usage is None:
+        try:
+            raw = json.loads(_usage_path().read_text(encoding="utf-8"))
+            _usage = raw if isinstance(raw, dict) else {}
+        except (OSError, ValueError):
+            _usage = {}
+    return _usage
+
+
 def _touch(tid, ip):
-    """Remember use in memory; the file is rewritten at most every 30 s (not on every call)."""
+    """Count a call. Kept in a file of its own (not backed up) so busy tokens do not cause endless backups."""
+    global _usage_flush
     with _lock:
-        rec = _load()["tokens"].get(tid)
-        if rec is None:
+        if tid not in _load()["tokens"]:
             return
-        rec["last_used"], rec["last_ip"] = time.time(), ip[:64]
-        rec["calls"] = int(rec.get("calls", 0)) + 1
-        if time.time() - _last_flush > 30:
+        u = _usage_load().setdefault(tid, {"calls": 0})
+        u["last_used"], u["last_ip"], u["calls"] = time.time(), ip[:64], int(u.get("calls", 0)) + 1
+        if time.time() - _usage_flush > 30:
+            _usage_flush = time.time()
             try:
-                _save()
+                _write_private(_usage_path(), _usage)
             except OSError:
                 pass
 

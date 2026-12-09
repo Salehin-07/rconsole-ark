@@ -759,7 +759,9 @@
           h("li", {}, "Read-only commands run at once; anything that changes things waits for you (unless you chose Never ask)."),
           h("li", {}, "Reading the server's secret files, destructive host commands, and managing tokens, users or updates are blocked for every token."),
           h("li", {}, "Text an agent reads (web pages, files) can try to steer it. Approval is the defence that does not rely on the agent resisting.")));
-      return [head, pend, tokens, recent, how];
+      const keep = d.backup ? null : h("div", { class: "alert" }, h("span", { class: "ai" }, icon("alert")),
+        h("span", {}, "Backups are not set up, so on a host whose disk is wiped on restart (Render free) tokens disappear and agents lose access. Set up backups (", h("code", {}, "sudo backup"), ") and tokens are saved to your repo at once, every time you change one."));
+      return [keep, head, pend, tokens, recent, how];
     },
 
     // ------------------------------------------------------------ AI agent

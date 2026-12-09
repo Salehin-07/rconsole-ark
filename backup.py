@@ -507,10 +507,15 @@ def restore(force=False, timeout=GIT_TIMEOUT):
                         part = dest.with_name(dest.name + ".rcpart")
                         with open(part, "wb") as o:
                             shutil.copyfileobj(src, o)
-                        os.chmod(part, 0o600 if m.name.endswith((".key", "users.json")) else 0o644)
+                        os.chmod(part, 0o600 if m.name.endswith((".key", "users.json", "mcp.json")) else 0o644)
                         os.replace(part, dest)
                         n += 1
             _status.update(restored=time.time())
+            try:
+                import mcpserver
+                mcpserver.reload()              # tokens restored from the snapshot take effect at once
+            except Exception:
+                pass
             if restored_cluster:
                 try:
                     import cluster

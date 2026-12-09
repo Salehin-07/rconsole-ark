@@ -881,6 +881,7 @@ def _agent_view(actor):
 
 def _mcp_view():
     """AI agents (MCP): the switch, every token, what waits for approval and the latest calls. Never a secret."""
+    import backup
     import mcpserver as m
     import sandbox
     users = []
@@ -889,7 +890,8 @@ def _mcp_view():
                       "systems": [t["id"] for t in sandbox.targets(u).get("targets", []) if t["kind"] == "vm"]})
     return {"enabled": m.enabled(), "tokens": m.list_tokens(), "pending": m.pending(), "recent": m.recent(60),
             "users": users, "presets": m.PRESETS, "approvals": m.APPROVALS, "ttl": list(m.TTL_CHOICES),
-            "wait": config.MCP_APPROVAL_WAIT, "protocol": m.PROTOCOLS[0]}
+            "wait": config.MCP_APPROVAL_WAIT, "protocol": m.PROTOCOLS[0],
+            "backup": backup.configured() and not backup.problems()}
 
 
 def _perform_mcp(actor, action, data):
