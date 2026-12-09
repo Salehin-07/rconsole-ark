@@ -489,3 +489,17 @@ class CommandTests(McpBase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AutoTargetTests(McpBase):
+    def test_auto_uses_the_only_vm_when_no_default_is_set(self):
+        import sandbox
+        from unittest import mock
+        with mock.patch.object(sandbox, "resolve", side_effect=sandbox.NeedVmChoice(["alpine"], empty=False)), \
+                mock.patch.object(sandbox, "installed_vms", return_value=["alpine"]):
+            self.assertEqual(m._auto_target("alice"), "vm:alpine")
+        with mock.patch.object(sandbox, "resolve", side_effect=sandbox.NeedVmChoice(["a", "b"], empty=False)), \
+                mock.patch.object(sandbox, "installed_vms", return_value=["a", "b"]):
+            self.assertIsNone(m._auto_target("alice"))
+        with mock.patch.object(sandbox, "resolve", return_value=object()):
+            self.assertIsNone(m._auto_target("alice"))

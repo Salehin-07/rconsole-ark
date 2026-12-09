@@ -20,6 +20,10 @@ All notable changes. The format follows [Keep a Changelog](https://keepachangelo
 - `sudo mcp` command (`on|off|new|list|revoke|pending|approve|deny`); settings `RCONSOLE_MCP` and
   `RCONSOLE_MCP_APPROVAL_WAIT` (also editable in Dashboard → Settings).
 
+### Fixed
+- MCP token with target "auto" for an account that has VMs but no default one failed every call; it now uses the
+  account's only VM, and with several says how to pin one.
+
 ### Changed
 - `data/mcp.json` is protected like the other secret files (file tools refuse it) and included in backups; deleting an
   account deletes its tokens.

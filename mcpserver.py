@@ -510,7 +510,26 @@ def _make_ctx(rec, cancel):
     rt = _state(rec["id"])
     ctx = Ctx(rec["user"], rt["sess"], rt["cwd"], cancel, opts={"bash_timeout": BASH_TIMEOUT}, keys=[], turn=0)
     ctx.forced = None if rec["target"] == "auto" else rec["target"]
+    if ctx.forced is None:
+        ctx.forced = _auto_target(rec["user"])
     return ctx, rt
+
+
+def _auto_target(user):
+    """For target "auto": ``None`` if the account already has a usable default system, else its only VM.
+
+    A normal account that has VMs but never picked a default would make every call fail with "choose a system";
+    an agent cannot answer that, so with exactly one VM that one is used.
+    """
+    import sandbox
+    try:
+        sandbox.resolve(user)
+        return None
+    except sandbox.NeedVmChoice:
+        vms = sandbox.installed_vms(user)
+        return f"vm:{vms[0]}" if len(vms) == 1 else None
+    except sandbox.SandboxError:
+        return None
 
 
 def _info(rec, ctx):
@@ -752,8 +771,10 @@ def _execute(rec, name, args, cancel):
         if not ctx.cwd:
             ctx.cwd = ctx.view.default_cwd()
     except sandbox.NeedVmChoice:
-        return at.err("no Linux system is selected for this account. Install or choose one in the console (vm install, "
-                      "vm use), or pin the token to a system.")
+        have = ", ".join(sandbox.installed_vms(rec["user"]))
+        return at.err("this account has no default Linux system" + (f" (installed: {have}). Pin the token to one in "
+                      "Dashboard > AI agents > Edit > Runs on, or run `vm use <name>` as that account." if have else
+                      " yet. Install one as that account in the console (`vm install`), then try again."))
     except sandbox.SandboxError as e:
         return at.err(str(e))
     if name == "rconsole_info":
