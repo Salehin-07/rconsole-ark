@@ -3,6 +3,27 @@
 All notable changes. The format follows [Keep a Changelog](https://keepachangelog.com/); versions follow
 [Semantic Versioning](https://semver.org/).
 
+## 1.7.0 — 2026-12-10
+
+### Added
+- **MCP server** (`/mcp`, Streamable HTTP) so Claude Code, Codex, OpenCode and any MCP client can work inside Rconsole:
+  run commands, read / write / edit / search files and, optionally, use Rconsole's own commands (`service`, `expose`,
+  `vm`, ...). Off by default (`RCONSOLE_MCP`); guide in `docs/mcp.md`.
+- **Tokens** (`rcm_<id>.<secret>`): header only, hashed at rest, shown once, expiry, IP allow-list, rate limit,
+  on/off and revoke; presets `read` / `edit` / `full`; bound to one account (a normal account stays in its own VM);
+  optionally pinned to the host or one VM.
+- **Approvals**: commands that change anything (and with `all`, file writes) wait for **Approve** in the dashboard or
+  `sudo mcp approve`; an approval is for that exact call, once. Commands that look like they read the server's own
+  secrets always ask.
+- **Dashboard → AI agents (MCP)**: switch, token list with risk labels, new-token dialog with copy-paste setup for
+  Claude Code / OpenCode / Codex, waiting approvals, latest calls. Calls also appear in Activity.
+- `sudo mcp` command (`on|off|new|list|revoke|pending|approve|deny`); settings `RCONSOLE_MCP` and
+  `RCONSOLE_MCP_APPROVAL_WAIT` (also editable in Dashboard → Settings).
+
+### Changed
+- `data/mcp.json` is protected like the other secret files (file tools refuse it) and included in backups; deleting an
+  account deletes its tokens.
+
 ## 1.6.2 — 2026-12-03
 
 ### Added

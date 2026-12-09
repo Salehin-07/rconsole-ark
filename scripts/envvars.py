@@ -26,6 +26,7 @@ AREAS = [
     ("keepalive", "Staying awake"),
     ("cluster", "Cluster (several instances as one)"),
     ("backup", "Backups and restore"),
+    ("mcp", "MCP server (AI agents)"),
     ("storage", "Files in your GitHub repo"),
     ("update", "Updating"),
     ("deploy", "Docker Compose files"),
@@ -164,6 +165,13 @@ VARS = [
     ("backup", "RCONSOLE_RESTORE_DEPS", "`1`",
      "Reinstall each VM's recorded packages, virtualenvs and Node projects after a restore.", "all"),
     # ---- update --------------------------------------------------------------------------------
+    # ---- mcp -----------------------------------------------------------------------------------
+    ("mcp", "RCONSOLE_MCP", "`0` (off)",
+     "Switch the MCP server on: AI agents (Claude Code, Codex, OpenCode, ...) can then work here at `/mcp` with a "
+     "token you make in Dashboard > AI agents (MCP). Off, `/mcp` answers 404.", "all"),
+    ("mcp", "RCONSOLE_MCP_APPROVAL_WAIT", "`20`",
+     "Seconds a call that needs your approval waits for your decision before the agent is told to retry (0 to 120; "
+     "0 answers \"pending\" at once).", "all"),
     ("storage", "RCONSOLE_STORAGE", "auto", "`host` keeps files on this disk; `github` keeps your files (workspace and each system's `/home`, `/srv`, `/data`) in the backup repo and uses the disk only as a cache. Left unset it is `github` as soon as the repo, token and passphrase are configured, otherwise `host`; it also falls back to `host` when the repo is not usable. Also switchable in the dashboard.", "all"),
     ("storage", "RCONSOLE_STORAGE_ENCRYPT", "`1`", "Encrypt file names and contents in the repo (AES-256-GCM, key from `RCONSOLE_BACKUP_PASSPHRASE`). `0` stores them as plain text.", "all"),
     ("storage", "RCONSOLE_STORAGE_BRANCH", "`rconsole-storage`", "Branch of the backup repo that holds the files (must differ from the backup branch).", "all"),

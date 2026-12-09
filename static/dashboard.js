@@ -7,7 +7,7 @@
   // [id, label, icon, shown in the phone's bottom bar, short label for it]
   const ADMIN_TABS = [["overview", "Overview", "grid", 1, "Overview"], ["systems", "Systems", "server", 1, "Systems"],
                 ["repo", "Repo storage", "cloud", 1, "Repo"], ["settings", "Settings", "sliders", 1, "Settings"],
-                ["agent", "AI agent", "spark", 0],
+                ["agent", "AI agent", "spark", 0], ["mcp", "AI agents (MCP)", "lock", 0],
                 ["processes", "Processes", "list", 0], ["users", "Users", "users", 0], ["apps", "Apps", "arrows", 0],
                 ["cluster", "Cluster", "cloud", 0],
                 ["activity", "Activity", "pulse", 0], ["health", "Health", "heart", 0], ["account", "Account", "lock", 0]];
@@ -639,6 +639,127 @@
         cacheV.repo = h("div", { style: "display:flex;flex-direction:column;gap:12px" }, step1, step2, step3, maint);
       }
       return [statusBlock, cacheV.repo];
+    },
+
+    // ------------------------------------------------------------ MCP (outside AI agents)
+    async mcp(d) {
+      const base = location.origin + "/mcp";
+      const riskChip = (r) => h("span", { class: "pill " + (r === "high" ? "bad" : r === "medium" ? "warn" : "ok") }, r + " risk");
+      const when = (t) => (t ? agoTs(t) : "never");
+      const sel = (opts, val) => { const e = h("select", {}, opts.map(([v, l]) => h("option", { value: v }, l))); e.value = val; return e; };
+      const mk = (val, ph) => h("input", { type: "text", value: val == null ? "" : String(val), placeholder: ph || "", autocomplete: "off", spellcheck: "false", autocapitalize: "none" });
+      const lab = (label, ctl, hint) => h("div", { class: "field" }, h("div", { class: "field-top" }, h("label", {}, label)), ctl, hint ? h("p", { class: "hint" }, hint) : null);
+      const userOpts = d.users.map((u) => [u.name, u.name + (u.admin ? " (admin: can use the host)" : " (own VM only)")]);
+      const targetOpts = (u) => { const us = d.users.find((x) => x.name === u) || { systems: [], host: false }; return [["auto", "Automatic (the account's usual system)"], ...(us.host ? [["host", "The host (the server itself)"]] : []), ...us.systems.map((n) => ["vm:" + n, "VM: " + n])]; };
+
+      const snippets = (token) => h("div", { class: "snips" },
+        ...[["Claude Code", `claude mcp add --transport http rconsole ${base} --header "Authorization: Bearer ${token}"`],
+            ["OpenCode (opencode.json)", JSON.stringify({ mcp: { rconsole: { type: "remote", url: base, headers: { Authorization: "Bearer " + token } } } })],
+            ["Codex (~/.codex/config.toml)", `[mcp_servers.rconsole]\nurl = "${base}"\nhttp_headers = { Authorization = "Bearer ${token}" }`],
+            ["Anything else (stdio bridge)", `npx -y mcp-remote ${base} --header "Authorization: Bearer ${token}"`]]
+          .map(([t, c]) => h("details", { class: "adv" }, h("summary", {}, t), h("pre", { class: "code" }, c),
+                              h("button", { type: "button", class: "b", onclick: async () => { try { await navigator.clipboard.writeText(c); toast("copied", false); } catch (_) { toast("copy failed: select the text instead", true); } } }, "Copy"))));
+
+      const showToken = (token, rec) => dialog({ ico: "check", title: "Token for " + rec.name, danger: false,
+        body: "Copy it now. It is shown only once and cannot be recovered; if you lose it, revoke it and make another.",
+        content: () => h("div", {}, h("input", { type: "text", readonly: "readonly", value: token, class: "tokenbox", onfocus: (e) => e.target.select() }),
+                         h("button", { type: "button", class: "b solid", onclick: async () => { try { await navigator.clipboard.writeText(token); toast("copied", false); } catch (_) { toast("copy failed: select the text instead", true); } } }, "Copy token"),
+                         h("p", { class: "hint" }, "Connect an agent:"), snippets(token)),
+        actions: [{ label: "Done", cls: "solid", value: true }] });
+
+      const newToken = async () => {
+        const name = mk("", "for example: laptop-claude");
+        const user = sel(userOpts, (d.users.find((u) => !u.admin) || d.users[0] || { name: "" }).name);
+        const preset = sel(Object.entries(d.presets).map(([k, v]) => [k, v.split(":")[0]]), "read");
+        const approval = sel([["exec", "Ask me before commands that change things (recommended)"], ["all", "Also ask before every file write"], ["off", "Never ask"]], "exec");
+        const days = sel(d.ttl.map((n) => [String(n), n ? n + (n === 1 ? " day" : " days") : "Never expires"]), "30");
+        const target = sel(targetOpts(user.value), "auto");
+        const consoleBox = h("input", { type: "checkbox", id: "mcp-console" });
+        const ips = mk("", "optional, for example 203.0.113.7 or 10.0.0.0/8");
+        const rate = mk(60, "60");
+        const presetHint = h("p", { class: "hint" }, d.presets.read);
+        const riskHint = h("p", { class: "hint" });
+        const upd = () => {
+          presetHint.textContent = d.presets[preset.value];
+          const u = d.users.find((x) => x.name === user.value) || { admin: false };
+          const host = target.value === "host" || (target.value === "auto" && u.admin);
+          riskHint.textContent = host ? "This token can run on the host, where the server's own files live. Prefer an account without admin rights: it stays inside its own VM." : "This token stays inside the account's own VM.";
+        };
+        user.addEventListener("change", () => { const keep = target.value; target.replaceChildren(...targetOpts(user.value).map(([v, l]) => h("option", { value: v }, l))); target.value = [...target.options].some((o) => o.value === keep) ? keep : "auto"; upd(); });
+        for (const e of [preset, target]) e.addEventListener("change", upd);
+        upd();
+        const r = await dialog({ ico: "lock", title: "New agent token",
+          content: () => h("div", { class: "form" },
+            lab("Name", name, "Shown in the activity log."), lab("Acts as account", user, "The token can never do more than this account can."),
+            lab("What it may do", preset, null), presetHint, lab("Approval", approval, "Approval is your defence if the agent is tricked by text it reads."),
+            lab("Runs on", target), riskHint, lab("Lasts", days),
+            h("label", { class: "check", for: "mcp-console" }, consoleBox, h("span", {}, "Also allow Rconsole commands (service, expose, vm ...)")),
+            h("details", { class: "adv" }, h("summary", {}, "More limits"), lab("Only from these addresses", ips), lab("Calls per minute", rate))),
+          actions: [{ label: "Cancel", value: null }, { label: "Create token", cls: "solid", value: true }] });
+        if (!r) return;
+        const body = { name: name.value.trim(), user: user.value, preset: preset.value, approval: approval.value, days: Number(days.value), target: target.value, console: consoleBox.checked, ips: ips.value, rate: Number(rate.value) || 60 };
+        const risky = body.preset === "full" && body.approval === "off" && (body.target === "host" || (body.target === "auto" && (d.users.find((x) => x.name === body.user) || {}).admin));
+        if (risky && !(await ask({ title: "Full access to the host with no approvals?", body: "Anyone who gets this token, or any text that tricks the agent, can run anything on the server. Choose approval 'exec' or an account with its own VM instead.", ok: "I understand, create it", danger: true }))) return;
+        try {
+          const resp = await api("/api/mcp/tokens", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+          const j = await resp.json();
+          if (!j.ok) { toast(j.message || "could not create the token", true); return; }
+          load();
+          await showToken(j.token, j.record);
+        } catch (e) { toast("request failed", true); }
+      };
+
+      const edit = async (t) => {
+        const preset = sel(Object.entries(d.presets).map(([k, v]) => [k, v.split(":")[0]]), t.preset);
+        const approval = sel([["exec", "Ask before commands that change things"], ["all", "Also ask before every file write"], ["off", "Never ask"]], t.approval);
+        const days = sel([["", "Keep the current expiry"], ...d.ttl.map((n) => [String(n), n ? "Extend: " + n + " days from now" : "Never expires"])], "");
+        const ips = mk((t.ips || []).join(" "), "any address"); const rate = mk(t.rate, "60");
+        const consoleBox = h("input", { type: "checkbox", id: "mcp-c2" }); consoleBox.checked = !!t.console;
+        const r = await dialog({ ico: "sliders", title: "Edit " + t.name,
+          content: () => h("div", { class: "form" }, lab("What it may do", preset), lab("Approval", approval), lab("Expiry", days),
+            h("label", { class: "check", for: "mcp-c2" }, consoleBox, h("span", {}, "Allow Rconsole commands (service, expose, vm ...)")),
+            lab("Only from these addresses", ips), lab("Calls per minute", rate)),
+          actions: [{ label: "Cancel", value: null }, { label: "Save", cls: "solid", value: true }] });
+        if (r) act({ action: "mcp.token.update", id: t.id, preset: preset.value, approval: approval.value, console: consoleBox.checked, ips: ips.value, rate: Number(rate.value) || 60, days: days.value === "" ? undefined : Number(days.value) });
+      };
+
+      const power = h("label", { class: "switch-row" }, h("input", { type: "checkbox", role: "switch", checked: d.enabled ? "" : null, onchange: (e) => act({ action: "mcp.enable", enabled: e.target.checked }) }),
+        h("span", {}, h("b", {}, d.enabled ? "MCP server is on" : "MCP server is off"), h("small", {}, d.enabled ? "Agents with a valid token can connect." : "Nothing can connect; /mcp answers 404.")));
+      const head = h("div", { class: "card" }, h("h3", {}, "Connect an AI agent"),
+        h("p", { class: "hint" }, "Claude Code, Codex, OpenCode and other MCP clients can run commands and edit files here, as an account you choose, with limits you set. Everything they do is listed below, and anything that changes something can wait for your approval."),
+        h("div", { class: "kv" }, h("span", {}, "Address"), h("code", {}, base)), power,
+        h("div", { class: "prov-actions" }, h("button", { type: "button", class: "b solid", onclick: newToken }, "New token"),
+          d.tokens.length ? h("button", { type: "button", class: "link danger", onclick: () => act({ action: "mcp.revoke_all" }, { confirm: { title: "Revoke every token?", body: "All agents are cut off at once.", ok: "Revoke all" } }) }, "Revoke all") : null));
+
+      const pend = d.pending.length ? h("div", { class: "card warnbox" }, h("h3", {}, `Waiting for your approval (${d.pending.length})`),
+        h("p", { class: "hint" }, "Nothing has run. Approve only what you recognise; an approval is for this one call."),
+        ...d.pending.map((p) => h("div", { class: "pend" }, h("div", {}, h("b", {}, p.token), " (", p.user, ") ", h("span", { class: "dim" }, agoTs(p.created))),
+          h("pre", { class: "code" }, p.tool + ": " + p.summary),
+          h("div", { class: "prov-actions" }, h("button", { type: "button", class: "b solid", onclick: () => act({ action: "mcp.approve", pid: p.id }) }, "Approve"),
+            h("button", { type: "button", class: "b", onclick: () => act({ action: "mcp.deny", pid: p.id }) }, "Deny"))))) : null;
+
+      const rows = d.tokens.map((t) => {
+        const st = !t.user_ok ? h("span", { class: "pill bad" }, "account gone") : t.expired ? h("span", { class: "pill bad" }, "expired") : t.enabled ? h("span", { class: "pill ok" }, "on") : h("span", { class: "pill" }, "off");
+        return h("tr", {}, td(h("div", {}, h("b", {}, t.name), h("div", { class: "dim" }, t.hint)), ""), td(t.user), td(t.preset + (t.console ? " + commands" : "")),
+          td(t.approval), td(riskChip(t.risk)), td(st), td(t.expires ? new Date(t.expires * 1000).toLocaleDateString() : "never"), td(t.calls ? when(t.last_used) + (t.last_ip ? " from " + t.last_ip : "") : "never used"),
+          td(h("div", { class: "row-actions" }, btn("Edit", () => edit(t)), btn(t.enabled ? "Turn off" : "Turn on", () => act({ action: "mcp.token.update", id: t.id, enabled: !t.enabled })),
+            btn("Revoke", () => act({ action: "mcp.token.revoke", id: t.id }, { confirm: { title: "Revoke " + t.name + "?", body: "The agent using it is cut off at once.", ok: "Revoke" } }), "danger"))));
+      });
+      const tokens = h("div", { class: "card" }, h("h3", {}, "Tokens"),
+        table(["Name", "Account", "May do", "Approval", "Risk", "State", "Expires", "Last used", ""], rows, "No tokens yet. Make one to let an agent in."));
+
+      const recent = h("div", { class: "card" }, h("h3", {}, "Latest calls"),
+        table(["When", "Token", "Tool", "What", "Result"], d.recent.map((e) => h("tr", {}, td(agoTs(e.t)), td(e.token), td(e.tool), td(h("code", {}, e.summary)),
+          td(h("span", { class: "pill " + (e.ok ? "ok" : (e.note === "waiting" ? "warn" : "bad")) }, e.ok ? "ok" + (e.note === "approved" ? " (approved)" : "") : (e.note || "failed"))))), "No calls yet."));
+
+      const how = h("details", { class: "card adv" }, h("summary", {}, "How this stays safe"),
+        h("ul", { class: "hint" },
+          h("li", {}, "Off until you switch it on; tokens only (never in a URL); each is random, stored hashed and shown once."),
+          h("li", {}, "A token acts as one account and no more. A normal account stays inside its own VM; an admin token can reach the host."),
+          h("li", {}, "Read-only commands run at once; anything that changes things waits for you (unless you chose Never ask)."),
+          h("li", {}, "Reading the server's secret files, destructive host commands, and managing tokens, users or updates are blocked for every token."),
+          h("li", {}, "Text an agent reads (web pages, files) can try to steer it. Approval is the defence that does not rely on the agent resisting.")));
+      return [head, pend, tokens, recent, how];
     },
 
     // ------------------------------------------------------------ AI agent

@@ -40,7 +40,7 @@ BG_MAX = 2
 _bg_lock = threading.Lock()
 
 # Files an agent must never read through the file tools: server secrets and every user's stored environment.
-_PROTECTED_NAMES = ("secret.key", "pepper.key", "users.json", "settings.json")
+_PROTECTED_NAMES = ("secret.key", "pepper.key", "users.json", "settings.json", "mcp.json")
 
 
 class ToolError(Exception):

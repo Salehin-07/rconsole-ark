@@ -161,6 +161,13 @@ MAX_UPLOAD_MB = max(1, env_int("RCONSOLE_MAX_UPLOAD_MB", 1024))
 # Most an archive may expand to when extracted from the file browser (zip-bomb guard).
 MAX_EXTRACT_MB = max(16, env_int("RCONSOLE_MAX_EXTRACT_MB", 2048))
 
+# --- MCP server (see mcp.py): lets an AI agent work in this Rconsole through scoped tokens -----------
+# Off by default: while off, /mcp answers 404 like any unknown page.
+MCP = env_bool("RCONSOLE_MCP", False)
+# How long (seconds) a tool call that needs the owner's approval waits for the decision before it
+# tells the agent to retry later. 0 = never wait, answer "pending" at once.
+MCP_APPROVAL_WAIT = max(0, min(env_int("RCONSOLE_MCP_APPROVAL_WAIT", 20), 120))
+
 # --- staying awake on free tiers (see keepalive.py) ---------------------------------
 # Free instances (Render, ...) sleep after ~15 minutes without inbound requests.
 # Pinging our own *public* URL counts as inbound traffic, so we do it ourselves.

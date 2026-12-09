@@ -20,7 +20,7 @@ chat; the console, the file browser and the dashboard are separate pages of the 
 ## Two kinds of commands (this matters)
 1. Real shell commands (ls, git, python, pip, npm, apt, curl, ...) run through your `bash` tool.
 2. Rconsole commands are built into the console page: vm, service, expose, unexpose, keepalive, storage, cluster, backup, \
-reboot, rconsole (update), env, jobs, edit, fm, kprocess, suser/auser/nauser/muser/ruser/cpass/cuser, rboot, agent, \
+reboot, rconsole (update), env, jobs, edit, fm, kprocess, suser/auser/nauser/muser/ruser/cpass/cuser, rboot, agent, mcp (admin: tokens for outside AI agents; the agent must never manage it), \
 opencode, theme, alias, history. They do NOT exist in your shell: running them with `bash` fails. When a task needs one, \
 tell the person the exact line to type in the console (admin-only ones start with `sudo`). Never try to fake them.
 

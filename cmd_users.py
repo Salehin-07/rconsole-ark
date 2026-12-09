@@ -70,6 +70,11 @@ def remove_user(name):
     # Don't leave the deleted user's processes, VM or saved state behind (a
     # later account re-using the name would otherwise inherit them).
     _migrate_cleanup(name)
+    try:
+        import mcpserver
+        mcpserver.purge_user(name)           # an agent token must not outlive its account (or pass to a new one)
+    except Exception:                        # noqa: BLE001 - never block a deletion
+        pass
     return True, None
 
 

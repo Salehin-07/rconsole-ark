@@ -10,6 +10,7 @@ rconsole/
 ├── gitstore.py             # Repo storage: files kept in the GitHub repo (pieces, encryption, placeholders) + cmd_storage.py
 ├── settings.py             # Every environment option as an editable dashboard setting (+ settingsfile.py: data/settings.json)
 ├── cluster.py              # Cluster core: roster, heartbeats, head election, replicated documents, placement (+ cmd_cluster.py)
+├── mcpserver.py            # MCP server at /mcp: tokens, presets, approvals, audit, JSON-RPC (+ cmd_mcp.py, docs/mcp.md)
 ├── clusterio.py            # Cluster transport: AES-256-GCM sealed framed messages, signed headers, replay guard, hop tokens
 ├── clusterfs.py            # Cluster file sync: scan, stamps, pulled checksummed content, conflict copies
 ├── clusterexec.py          # Reaching another node: cluster run, sealed terminal relay, cross-node app proxy

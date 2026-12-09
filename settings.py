@@ -203,6 +203,12 @@ SETTINGS = [
     _I("RCONSOLE_STORAGE_STUB_MB", "storage", "Files from this size can be placeholders (MB)", "STORAGE_STUB_MB",
        4, 1, 100000),
     _I("RCONSOLE_STORAGE_INTERVAL", "storage", "Sync every (s)", "STORAGE_INTERVAL", 20, 5, 3600),
+    # ---- mcp
+    _B("RCONSOLE_MCP", "mcp", "MCP server (AI agents)", "MCP", False,
+       help="Lets Claude Code, Codex, OpenCode and other MCP clients work here with a token you create. "
+            "Off: the /mcp address answers 404."),
+    _I("RCONSOLE_MCP_APPROVAL_WAIT", "mcp", "Wait for approval (s)", "MCP_APPROVAL_WAIT", 20, 0, 120,
+       help="How long a call that needs your approval waits for you before the agent is told to retry. 0 answers at once."),
     # ---- update
     _S("RCONSOLE_UPDATE_REPO", "update", "Update source repo", "UPDATE_REPO", "Salehin-07/rconsole-ark"),
     _K("RCONSOLE_UPDATE_TOKEN", "update", "Update token", "UPDATE_TOKEN"),
@@ -216,7 +222,7 @@ _UNITS = {"RCONSOLE_THREADS": "threads", "RCONSOLE_MIN_PASSWORD": "characters", 
           "RCONSOLE_LOGIN_LOCKOUT": "seconds", "RCONSOLE_MAX_UPLOAD_MB": "MB", "RCONSOLE_MAX_EXTRACT_MB": "MB",
           "RCONSOLE_KEEPALIVE_INTERVAL": "seconds", "RCONSOLE_BACKUP_INTERVAL": "seconds",
           "RCONSOLE_BACKUP_MAX_MB": "MB", "RCONSOLE_STORAGE_CHUNK_MB": "MB", "RCONSOLE_STORAGE_CACHE_MB": "MB",
-          "RCONSOLE_STORAGE_STUB_MB": "MB", "RCONSOLE_STORAGE_INTERVAL": "seconds", "PORT": ""}
+          "RCONSOLE_STORAGE_STUB_MB": "MB", "RCONSOLE_STORAGE_INTERVAL": "seconds", "RCONSOLE_MCP_APPROVAL_WAIT": "seconds", "PORT": ""}
 for _e, _u in _UNITS.items():
     BY_ENV[_e].unit = _u
 
@@ -230,6 +236,7 @@ GROUP_TITLES = [
     ("files", "Files", "Upload and extraction limits in the file manager."),
     ("keepalive", "Staying awake", "Pings that stop a free host from sleeping."),
     ("cluster", "Cluster", "Several instances (Render accounts, VPSes) acting as one."),
+    ("mcp", "MCP server", "Let AI agents work here with tokens you control (tokens are made in Dashboard > AI agents (MCP))."),
     ("update", "Updating", "Where updates come from."),
 ]
 

@@ -35,7 +35,7 @@ HERE = Path(__file__).resolve().parent
 # NOTE: `logout` is deliberately public — anyone may log themselves out.
 PROTECTED = {"rboot", "cpass", "cuser", "muser",
              "kprocess", "suser", "auser", "nauser", "ruser",
-             "env", "opencode", "agent", "backup", "reboot"}
+             "env", "opencode", "agent", "backup", "reboot", "mcp"}
 
 # Registry of built-in commands.
 COMMANDS = {}
@@ -66,6 +66,7 @@ import cmd_update  # noqa: E402,F401
 import cmd_service  # noqa: E402,F401
 import cmd_storage  # noqa: E402,F401
 import cmd_cluster  # noqa: E402,F401
+import cmd_mcp  # noqa: E402,F401
 import editor  # noqa: E402,F401
 
 # Register the fun/novelty commands (cowsay, fortune, figlet, ...).

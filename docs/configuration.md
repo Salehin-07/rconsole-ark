@@ -149,6 +149,13 @@ Other secrets are different: values you save with `sudo env` or `service add --e
 | `RCONSOLE_RESTORE_SETUP` | `1` | Re-run each VM's `vm setup` profiles after a restore. |
 | `RCONSOLE_RESTORE_DEPS` | `1` | Reinstall each VM's recorded packages, virtualenvs and Node projects after a restore. |
 
+### MCP server (AI agents)
+
+| Variable | Default | What it does |
+|---|---|---|
+| `RCONSOLE_MCP` | `0` (off) | Switch the MCP server on: AI agents (Claude Code, Codex, OpenCode, ...) can then work here at `/mcp` with a token you make in Dashboard > AI agents (MCP). Off, `/mcp` answers 404. |
+| `RCONSOLE_MCP_APPROVAL_WAIT` | `20` | Seconds a call that needs your approval waits for your decision before the agent is told to retry (0 to 120; 0 answers "pending" at once). |
+
 ### Files in your GitHub repo
 
 | Variable | Default | What it does |

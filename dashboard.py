@@ -678,7 +678,7 @@ def storage(refresh=False):
             "busy": _storage["busy"], "partial": _storage["partial"]}
 
 
-SECTIONS = ("overview", "processes", "users", "systems", "apps", "activity", "health", "account", "cluster")
+SECTIONS = ("overview", "processes", "users", "systems", "apps", "activity", "health", "account", "cluster", "mcp")
 
 
 def view(section, actor=""):
@@ -712,6 +712,8 @@ def view(section, actor=""):
         return _repo_view()
     if section == "agent":
         return _agent_view(actor)
+    if section == "mcp":
+        return _mcp_view()
     if section == "account":
         return view_user("account", actor)
     if section == "cluster":
@@ -877,6 +879,44 @@ def _agent_view(actor):
             "chats": len(agent_store.list_sessions(actor)), "active": len(agent_core.active())}
 
 
+def _mcp_view():
+    """AI agents (MCP): the switch, every token, what waits for approval and the latest calls. Never a secret."""
+    import mcpserver as m
+    import sandbox
+    users = []
+    for u in auth.list_users():
+        users.append({"name": u, "admin": auth.is_admin(u), "host": sandbox.host_allowed(u),
+                      "systems": [t["id"] for t in sandbox.targets(u).get("targets", []) if t["kind"] == "vm"]})
+    return {"enabled": m.enabled(), "tokens": m.list_tokens(), "pending": m.pending(), "recent": m.recent(60),
+            "users": users, "presets": m.PRESETS, "approvals": m.APPROVALS, "ttl": list(m.TTL_CHOICES),
+            "wait": config.MCP_APPROVAL_WAIT, "protocol": m.PROTOCOLS[0]}
+
+
+def _perform_mcp(actor, action, data):
+    """MCP token and approval actions. Returns ``(ok, message, target)`` or ``None`` if not ours."""
+    import mcpserver as m
+    tid = str(data.get("id") or "")
+    if action == "mcp.enable":
+        import settings
+        on = bool(data.get("enabled"))
+        ok, msg, _r = settings.set_values({"RCONSOLE_MCP": "1" if on else "0"}, actor)
+        return ok, (("MCP server is on: agents with a token can connect" if on else "MCP server is off: /mcp answers 404") if ok else msg), "mcp"
+    if action == "mcp.token.update":
+        fields = {k: data[k] for k in ("name", "user", "preset", "approval", "console", "target", "ips", "rate", "enabled") if k in data}
+        ok, msg = m.update_token(tid, fields, data.get("days"))
+        return ok, msg, tid
+    if action == "mcp.token.revoke":
+        n = m.revoke(tid)
+        return bool(n), ("token revoked: it stops working at once" if n else "no such token"), tid
+    if action == "mcp.revoke_all":
+        n = m.revoke(None)
+        return True, f"revoked {n} token(s)", "mcp"
+    if action in ("mcp.approve", "mcp.deny"):
+        ok, msg = m.decide(str(data.get("pid") or ""), action == "mcp.approve")
+        return ok, msg, str(data.get("pid") or "")
+    return None
+
+
 def _perform_agent(actor, action, data):
     """AI agent provider and option actions. Returns ``(ok, message, target)``."""
     import agent_providers as ap
@@ -1020,6 +1060,10 @@ def perform(actor, action, data, ip=""):
 def _perform(actor, action, data):          # noqa: C901 - a flat dispatch table reads best
     if action.startswith(("settings.", "repo.")) or action == "server.restart":
         res = _perform_settings(actor, action, data)
+        if res is not None:
+            return res
+    if action.startswith("mcp."):
+        res = _perform_mcp(actor, action, data)
         if res is not None:
             return res
     if action.startswith("agent."):

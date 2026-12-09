@@ -302,3 +302,13 @@ button.b:active, .btn:active, #dtabs button:active, .drawer-list button:active, 
 .dash button:disabled { cursor: not-allowed; }
 @media (min-width: 1500px) { #dmain { max-width: 1320px; margin-left: auto; margin-right: auto; } }
 @media (pointer: coarse) { #dtabs button, .drawer-list button, .sheet-list button { min-height: 44px; } }
+
+/* ---- AI agents (MCP) */
+pre.code { margin: 8px 0; padding: var(--sp-3); background: var(--s2, var(--hover)); border: 1px solid var(--line); border-radius: var(--r-md); font: 12.5px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; word-break: break-all; overflow-x: auto; }
+input.tokenbox { width: 100%; box-sizing: border-box; min-height: var(--ctl); margin-bottom: var(--sp-2); padding: 0 var(--sp-3); font: 13px ui-monospace, SFMono-Regular, Menlo, monospace; }
+.switch-row { display: flex; align-items: center; gap: var(--sp-3); min-height: var(--ctl); margin: var(--sp-3) 0; cursor: pointer; }
+.switch-row small { display: block; color: var(--text-3); font-size: 13px; }
+.warnbox { border-color: var(--warn); background: var(--warn-bg); }
+.pend { padding: var(--sp-3) 0; border-top: 1px solid var(--line); } .pend:first-of-type { border-top: 0; }
+.row-actions { display: flex; gap: var(--sp-2); flex-wrap: wrap; }
+.snips { display: flex; flex-direction: column; gap: var(--sp-2); }

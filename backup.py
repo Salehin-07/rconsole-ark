@@ -54,7 +54,7 @@ PBKDF2_ITERATIONS = 200_000
 MAX_FILE_BYTES = 20 * 1024 * 1024
 GIT_TIMEOUT = 120
 
-INCLUDE_TOP = ("users.json", "secret.key", "pepper.key", "exposed.json", "services.json")
+INCLUDE_TOP = ("users.json", "secret.key", "pepper.key", "exposed.json", "services.json", "mcp.json")
 RESTORE_ONLY = ("settings.json",)
 # Directory names never worth backing up (rebuildable caches / dependency trees).
 SKIP_DIRS = {"node_modules", "__pycache__", ".venv", "venv", ".cache", ".npm", ".rustup",

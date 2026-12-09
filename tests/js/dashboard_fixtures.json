@@ -2346,5 +2346,122 @@
     ]
    }
   ]
+ },
+ "mcp": {
+  "enabled": true,
+  "tokens": [
+   {
+    "id": "deb5ef8a",
+    "name": "laptop-claude",
+    "user": "alice",
+    "preset": "full",
+    "approval": "exec",
+    "console": false,
+    "target": "auto",
+    "ips": [],
+    "rate": 60,
+    "enabled": true,
+    "created": 1796847713.784391,
+    "created_by": "ark",
+    "expires": 1799439713.784391,
+    "last_used": 0,
+    "last_ip": "",
+    "calls": 0,
+    "expired": false,
+    "user_ok": true,
+    "risk": "low",
+    "hint": "rcm_deb5ef8a.\u2026"
+   },
+   {
+    "id": "15537153",
+    "name": "ci",
+    "user": "ark",
+    "preset": "read",
+    "approval": "exec",
+    "console": false,
+    "target": "host",
+    "ips": [],
+    "rate": 60,
+    "enabled": true,
+    "created": 1796847713.7846131,
+    "created_by": "ark",
+    "expires": 1797452513.7846131,
+    "last_used": 0,
+    "last_ip": "",
+    "calls": 0,
+    "expired": false,
+    "user_ok": true,
+    "risk": "medium",
+    "hint": "rcm_15537153.\u2026"
+   }
+  ],
+  "pending": [
+   {
+    "id": "651674fc",
+    "token": "laptop-claude",
+    "user": "alice",
+    "tool": "bash",
+    "summary": "touch /tmp/x",
+    "created": 1796847713.7904952
+   }
+  ],
+  "recent": [
+   {
+    "t": 1796847713,
+    "token": "ci",
+    "tid": "15537153",
+    "user": "ark",
+    "tool": "bash",
+    "summary": "echo hi",
+    "ok": true,
+    "ms": 2,
+    "note": ""
+   },
+   {
+    "t": 1796847713,
+    "token": "laptop-claude",
+    "tid": "deb5ef8a",
+    "user": "alice",
+    "tool": "bash",
+    "summary": "touch /tmp/x",
+    "ok": false,
+    "ms": 0,
+    "note": "waiting"
+   }
+  ],
+  "users": [
+   {
+    "name": "ark",
+    "admin": true,
+    "host": true,
+    "systems": []
+   },
+   {
+    "name": "alice",
+    "admin": false,
+    "host": false,
+    "systems": []
+   }
+  ],
+  "presets": {
+   "read": "Read only: list, read and search files; only read-only commands run.",
+   "edit": "Edit files: read-only plus write and edit files; only read-only commands run.",
+   "full": "Full: everything the account can do (commands and Rconsole commands, subject to approval)."
+  },
+  "approvals": {
+   "off": "Never ask: every call the preset allows runs at once.",
+   "exec": "Ask before commands that change anything (recommended).",
+   "all": "Ask before commands and before every file write or edit."
+  },
+  "ttl": [
+   1,
+   7,
+   30,
+   90,
+   365,
+   0
+  ],
+  "wait": 0,
+  "protocol": "2025-06-18"
  }
 }

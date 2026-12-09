@@ -31,7 +31,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   await sleep(150);
 
   const dlgBtn = (i) => { const b = d.querySelectorAll(".dlg .d-actions button"); return b[i < 0 ? b.length + i : i]; };
-  check("all twelve admin tabs exist, and the header has a menu button for phones", d.querySelectorAll("#dtabs [data-tab]").length === 12 && !!d.querySelector("#dh .dh-menu"));
+  check("all thirteen admin tabs exist, and the header has a menu button for phones", d.querySelectorAll("#dtabs [data-tab]").length === 13 && !!d.querySelector("#dh .dh-menu"));
   check("overview shows meters and charts", /CPU/.test(text()) && /Memory/.test(text()) && d.querySelectorAll("svg.chart").length >= 6);
   check("overview charts draw lines", d.querySelectorAll("svg.chart path").length > 0);
 
@@ -40,7 +40,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const chartSvg = d.querySelector(".chartbox svg.chart");
   chartSvg.dispatchEvent(new w.MouseEvent("pointermove", { clientX: 10, bubbles: true }));
   check("overview: hovering a chart shows a readout", d.querySelector(".chartbox .ctip") && !d.querySelector(".chartbox .ctip").hidden);
-  check("tabs have icons and labels", d.querySelectorAll("#dtabs [data-tab] .ti svg").length === 12 && d.querySelectorAll("#dtabs [data-tab] .tl").length === 12);
+  check("tabs have icons and labels", d.querySelectorAll("#dtabs [data-tab] .ti svg").length === 13 && d.querySelectorAll("#dtabs [data-tab] .tl").length === 13);
 
   await go("processes");
   check("tables label every cell (used by the phone layout)", d.querySelectorAll("#dmain table td[data-label]").length > 5);
@@ -130,7 +130,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
   // ---- phone menu drawer, and Esc on dialogs
   const menu = d.querySelector("#dh .dh-menu"); menu.click(); await sleep(30);
-  check("menu: the button opens a drawer listing every page (admin: twelve)", menu.getAttribute("aria-expanded") === "true" && d.querySelectorAll(".drawer .drawer-list button").length === 12);
+  check("menu: the button opens a drawer listing every page (admin: thirteen)", menu.getAttribute("aria-expanded") === "true" && d.querySelectorAll(".drawer .drawer-list button").length === 13);
   check("menu: the current page is marked", !!d.querySelector(".drawer .drawer-list button.on[aria-current=page]"));
   d.querySelector(".drawer-bg").dispatchEvent(new w.KeyboardEvent("keydown", { key: "Escape", bubbles: true })); await sleep(250);
   check("menu: Esc closes it", !d.querySelector(".drawer-bg") && menu.getAttribute("aria-expanded") === "false");
@@ -140,6 +140,20 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const dlgTest = [...d.querySelectorAll("#dmain button")].find((b) => b.textContent === "Delete");
   if (dlgTest) { dlgTest.click(); await sleep(40); d.querySelector(".dlg").dispatchEvent(new w.KeyboardEvent("keydown", { key: "Escape", bubbles: true })); await sleep(30); }
   check("dialogs close with Esc", !d.querySelector(".dlg"));
+  // ---- MCP page
+  await go("mcp");
+  check("mcp: address, tokens and the waiting approval are shown", /\/mcp/.test(text()) && /laptop-claude/.test(text()) && /Waiting for your approval/.test(text()));
+  check("mcp: a risk label per token", d.querySelectorAll("#dmain .pill").length >= 4);
+  check("mcp: no secret or hash in the page", !/rcm_[0-9a-f]{8}\.[A-Za-z0-9_-]{20}/.test(d.getElementById("dmain").innerHTML) && !/[0-9a-f]{64}/.test(d.getElementById("dmain").innerHTML));
+  const before = posts.length;
+  Array.from(d.querySelectorAll("#dmain button")).find((b) => b.textContent === "Approve").click();
+  await sleep(60);
+  check("mcp: Approve posts mcp.approve with the request id", posts.length === before + 1 && posts[posts.length - 1].action === "mcp.approve" && !!posts[posts.length - 1].pid);
+  Array.from(d.querySelectorAll("#dmain button")).find((b) => b.textContent === "New token").click();
+  await sleep(60);
+  check("mcp: the new-token dialog offers presets, approval and expiry", !!d.querySelector(".dlg") && d.querySelectorAll(".dlg select").length >= 4);
+  d.querySelector(".dlg .d-actions button").click();
+  await sleep(30);
   // ---- AI agent page
   await go("agent");
   const prov = d.querySelectorAll("#dmain details.prov");

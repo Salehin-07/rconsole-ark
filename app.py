@@ -39,6 +39,7 @@ import clusterio
 import clusterfs
 import config
 import dashboard
+import mcpserver
 import dbview
 import vmports
 import exposure
@@ -335,7 +336,7 @@ def unified_gate():
 @app.before_request
 def guard():
     # Allow login page, health probe and static assets without a session.
-    if request.endpoint in ("login", "static", "healthz", "cluster_op", "cluster_sso", "cluster_pty"):
+    if request.endpoint in ("login", "static", "healthz", "cluster_op", "cluster_sso", "cluster_pty", "mcp_endpoint"):
         return
     if _public_exposure_request():
         return
@@ -585,6 +586,7 @@ def _dash_admin():
 
 
 app.register_blueprint(agent_web.bp)
+mcpserver.register(app)
 
 
 @app.get("/dashboard")

@@ -90,6 +90,7 @@ PAGES = [
     ("backup", "Backups and restore", "Guides", "docs/backup.md", "What is saved, what is not, and the limits."),
     ("repo-storage", "Repo storage", "Guides", "docs/repo-storage.md", "Keep your files in GitHub; the disk only caches."),
     ("cluster", "Cluster", "Guides", "docs/cluster.md", "Several instances acting as one: shared accounts, files and services."),
+    ("mcp", "AI agents (MCP)", "Guides", "docs/mcp.md", "Let Claude Code, Codex or OpenCode work here with tokens you control."),
     ("upgrading", "Updating and rollback", "Guides", "docs/upgrading.md", "rconsole update, vm update, redeploys."),
     ("configuration", "Configuration", "Reference", "docs/configuration.md", "Every environment variable."),
     ("commands", "Command reference", "Reference", "COMMANDS.md", "Every command, option and example."),
@@ -107,7 +108,7 @@ SOURCE_FILES = {"README.md": "index", "FREE_HOSTING.md": "free-hosting", "DEPLOY
                 "structure.md": "file-reference", "SECURITY.md": "security",
                 "docs/index.md": "index", "docs/quick-start.md": "quick-start", "docs/about.md": "about", "docs/vm.md": "vm",
                 "docs/console.md": "console", "docs/hosting-apps.md": "hosting-apps", "docs/ai-agent.md": "ai-agent",
-                "docs/troubleshooting.md": "troubleshooting", "docs/testing.md": "testing", "docs/backup.md": "backup", "docs/repo-storage.md": "repo-storage", "docs/cluster.md": "cluster",
+                "docs/troubleshooting.md": "troubleshooting", "docs/testing.md": "testing", "docs/backup.md": "backup", "docs/repo-storage.md": "repo-storage", "docs/cluster.md": "cluster", "docs/mcp.md": "mcp",
                 "docs/upgrading.md": "upgrading", "docs/configuration.md": "configuration",
                 "docs/security.md": "security", "docs/architecture.md": "architecture",
                 "docs/compatibility.md": "compatibility"}
