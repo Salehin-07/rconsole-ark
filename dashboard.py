@@ -887,7 +887,7 @@ def _mcp_view():
     users = []
     for u in auth.list_users():
         users.append({"name": u, "admin": auth.is_admin(u), "host": sandbox.host_allowed(u),
-                      "systems": [t["id"] for t in sandbox.targets(u).get("targets", []) if t["kind"] == "vm"]})
+                      "systems": sandbox.installed_vms(u)})
     return {"enabled": m.enabled(), "tokens": m.list_tokens(), "pending": m.pending(), "recent": m.recent(60),
             "users": users, "presets": m.PRESETS, "approvals": m.APPROVALS, "ttl": list(m.TTL_CHOICES),
             "wait": config.MCP_APPROVAL_WAIT, "protocol": m.PROTOCOLS[0],

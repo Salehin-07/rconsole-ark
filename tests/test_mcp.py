@@ -552,3 +552,26 @@ class PersistenceTests(McpBase):
         m.reload()
         self.assertEqual(self.rpc(tok, "ping").status_code, 401)
         m.revoke(None)
+
+
+class VmTargetTests(McpBase):
+    def test_vm_target_is_accepted_for_an_installed_vm_only(self):
+        from unittest import mock
+        import sandbox
+        base = {"name": "vmtok", "user": "ark", "preset": "read", "target": "vm:alpine"}
+        with mock.patch.object(sandbox, "installed_vms", return_value=["alpine"]):
+            tok, rec = m.create_token("ark", base, 30)
+            self.assertTrue(tok, rec)
+            self.assertEqual(rec["target"], "vm:alpine")
+        with mock.patch.object(sandbox, "installed_vms", return_value=["debian"]):
+            tok, err = m.create_token("ark", dict(base, name="other"), 30)
+            self.assertIsNone(tok)
+            self.assertIn("no VM called 'alpine'", err)
+            self.assertIn("debian", err)
+
+    def test_dashboard_lists_plain_vm_names(self):
+        from unittest import mock
+        import sandbox
+        with mock.patch.object(sandbox, "installed_vms", return_value=["alpine"]):
+            d = dashboard._mcp_view()
+        self.assertTrue(all(u["systems"] == ["alpine"] for u in d["users"]))

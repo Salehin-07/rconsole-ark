@@ -21,6 +21,8 @@ All notable changes. The format follows [Keep a Changelog](https://keepachangelo
   `RCONSOLE_MCP_APPROVAL_WAIT` (also editable in Dashboard → Settings).
 
 ### Fixed
+- Creating an MCP token pinned to a VM failed with "target must be auto, host or vm:<name>" (the dashboard sent
+  `vm:vm:<name>`); the VM list now holds plain names, and the server checks the VM exists for that account.
 - MCP tokens vanished after a restart on hosts with a wiped disk: every token change is now backed up at once (not
   on the next schedule), restored tokens take effect immediately, `mcp.json` is restored private, usage counters moved
   to a file that is not backed up (so busy tokens no longer cause endless backups), and the dashboard warns when

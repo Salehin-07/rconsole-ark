@@ -188,6 +188,12 @@ def _clean(fields, current=None):
         import sandbox
         if not sandbox.host_allowed(user):
             return None, f"'{user}' may not use the host; choose a system (vm:<name>) or an admin account"
+    elif target.startswith("vm:"):
+        import sandbox
+        have = sandbox.installed_vms(user)
+        if target[3:] not in have:
+            return None, (f"'{user}' has no VM called '{target[3:]}'" +
+                          (f" (installed: {', '.join(have)})" if have else "; install one first with `vm install`"))
     out["target"] = target
     try:
         out["ips"] = _parse_ips(fields.get("ips", cur.get("ips", [])))
