@@ -43,14 +43,14 @@ while MCP is on, `RCONSOLE_MCP_OAUTH`). You do not make a token:
 
 1. In Claude: **Settings → Connectors → Add custom connector**. Name it, and for the URL enter
    `https://<your-rconsole>/mcp`. Leave any "OAuth client ID / secret" fields empty (clients register themselves).
-2. Claude opens an Rconsole page. Enter the **username and password of an admin**, choose what it may do
+2. Claude opens an Rconsole page. Enter your **username and password**, choose what it may do
    (preset and approvals; the default is *full* with *ask before changes*) and press **Allow**.
 3. Claude is sent back and the connector is live. In **Dashboard → AI agents (MCP)** it appears as a token named
    `Claude oauth` that you can edit, turn off or revoke like any other.
 
 How it behaves:
 
-- The page asks for the **password again**, even when you are already signed in, and only an **admin** can approve.
+- The page asks for the **password again**, even when you are already signed in. Any account can approve; the connection acts as that account (a normal account stays in its own VM, and only an admin can allow Rconsole commands).
   Where the app will be sent back to is shown; anything other than `claude.ai` / `claude.com` gets a red warning.
 - Access tokens last **1 hour** and are renewed by the client with a refresh token that lasts **30 days** and changes on
   every use. A refresh token used twice (a copy was stolen) revokes the whole connection. Approve again after 30 idle days.
@@ -93,7 +93,7 @@ is enough for most commands.
 ## Safety, in plain words
 
 - **Off by default**, and the endpoint hides itself (404) while off.
-- **Tokens only**: a header token, or an OAuth grant an admin approved with their password. Never in the address
+- **Tokens only**: a header token, or an OAuth grant its owner approved with their password. Never in the address
   (those end up in logs). 256-bit random, hashed at rest, shown once, expiring. Wrong guesses are throttled per
   address. A browser from another website cannot call it.
 - **Least privilege**: bind a token to a normal account (`sudo suser agent`) and the worst case is that account's VM.
@@ -122,4 +122,4 @@ is enough for most commands.
   `bash_output`.
 - Files an agent wrote through MCP are ordinary files of the account: they follow [repo storage](repo-storage.md)
   and backups like everything else.
-- Limits: JSON responses only (no server-sent streams), no sessions. OAuth grants are made by admins only.
+- Limits: JSON responses only (no server-sent streams), no sessions. An OAuth grant acts as the account that approved it.

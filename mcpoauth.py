@@ -30,6 +30,7 @@ import hashlib
 import hmac
 import html
 import json
+import logging
 import re
 import secrets
 import threading
@@ -41,6 +42,7 @@ import auth
 import config
 import mcpserver
 
+log = logging.getLogger("mcpoauth")
 CODE_TTL = 120
 MAX_CLIENTS = 200
 CLIENT_IDLE_DAYS = 30
@@ -141,9 +143,6 @@ def register(data, ip):
         why = check_redirect(u)
         if why:
             return {"error": "invalid_redirect_uri", "error_description": why}, 400
-    gts = data.get("grant_types") or ["authorization_code"]
-    if not isinstance(gts, list) or not set(map(str, gts)) <= {"authorization_code", "refresh_token"}:
-        return {"error": "invalid_client_metadata", "error_description": "only authorization_code and refresh_token"}, 400
     with _lock:
         cl = _load()
         for cid in [k for k, v in cl.items()
@@ -193,15 +192,18 @@ def validate_request(params):
     """
     cid, redirect = params.get("client_id", ""), params.get("redirect_uri", "")
     cl = client(cid)
-    if not cl:
-        return None, "This app is not registered here (unknown client). Remove the connector and add it again.", None
+    if not cl:                                    # some assistants never register: accept them as unverified
+        why = check_redirect(redirect) if redirect else "no redirect_uri"
+        if not cid or len(cid) > 300 or why:
+            return None, f"This app did not register and did not give a usable return address ({why or 'bad client_id'}).", None
+        cl = {"name": _who(redirect)[0], "redirect_uris": [redirect], "adhoc": True}
     if not redirect:
         if len(cl["redirect_uris"]) != 1:
             return None, "The app did not say where to return to (redirect_uri).", None
         redirect = cl["redirect_uris"][0]
     if redirect not in cl["redirect_uris"]:
         return None, "The return address does not match what this app registered.", None
-    clean = {"client_id": cid, "redirect_uri": redirect, "state": params.get("state", "")[:500],
+    clean = {"client": cl, "client_id": cid, "redirect_uri": redirect, "state": params.get("state", "")[:500],
              "challenge": params.get("code_challenge", ""), "resource": params.get("resource", "")[:300]}
     if params.get("response_type") != "code":
         return clean, None, ("unsupported_response_type", "response_type must be code")
@@ -252,9 +254,10 @@ def _page(body, status=200):
     doc = ("<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'>"
            f"<title>Rconsole: connect an app</title><style>{_CSS}</style><body><main>{body}</main>")
     r = Response(doc, status, mimetype="text/html")
-    r.headers.update({"Cache-Control": "no-store", "X-Frame-Options": "DENY", "Referrer-Policy": "same-origin",
-                      "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; "
-                                                "frame-ancestors 'none'; base-uri 'none'"})
+    # No form-action: browsers apply it to the redirect after the POST too, which blocked the way back to the app.
+    # No frame-ancestors: some assistants open the page in an embedded window; approving needs the password anyway.
+    r.headers.update({"Cache-Control": "no-store", "Referrer-Policy": "same-origin",
+                      "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'"})
     return r
 
 
@@ -276,10 +279,10 @@ def _form(clean, cl, user, error="", form=None):
         "<div class='card warn' style='margin-bottom:.8rem'><b>This is not Claude.</b> Approve only if you started this "
         f"connection from <span class=who>{e(who)}</span> yourself. If someone sent you this link, close the page.</div>")
     login = ("" if user else
-             "<label>Admin username</label><input type=text name=username autocomplete=username required autofocus>"
+             "<label>Username</label><input type=text name=username autocomplete=username required autofocus>"
              "<label>Password</label><input type=password name=password autocomplete=current-password required>")
     if user:
-        login = (f"<p class=dim>Signed in as <b>{e(user)}</b>. Enter the password again to approve.</p>"
+        login = (f"<p class=dim>Signed in as <b>{e(user)}</b>. Enter your password again to approve.</p>"
                  f"<input type=hidden name=username value=\"{e(user)}\">"
                  "<label>Password</label><input type=password name=password autocomplete=current-password required autofocus>")
     sel = form.get("preset", "full")
@@ -302,7 +305,7 @@ def _form(clean, cl, user, error="", form=None):
         f"<label>What may it do?</label>{presets}"
         f"<label>Approvals</label>{approvals}"
         f"<label class=opt><input type=checkbox name=console value=1 {cons}><span>Also allow Rconsole commands "
-        f"(service, expose, vm …)</span></label>"
+        f"(service, expose, vm …; admins only)</span></label>"
         f"<div class=row><button class=go name=decision value=allow type=submit>Allow</button>"
         f"<button name=decision value=deny type=submit formnovalidate>Deny</button></div></form>"
         f"<p class=dim style='margin-top:1rem'>After you approve you are sent back to <span class=who>{e(who)}</span>.</p>")
@@ -313,9 +316,11 @@ def authorize(request, session):
     from flask import redirect
     src = request.form if request.method == "POST" else request.args
     clean, page_err, redir_err = validate_request(src)
+    log.info("oauth authorize %s client=%s redirect=%s ok=%s", request.method, str(src.get("client_id", ""))[:40],
+             str(src.get("redirect_uri", ""))[:120], not (page_err or redir_err))
     if page_err:
         return _error_page(page_err)
-    cl = client(clean["client_id"])
+    cl = clean["client"]
     if redir_err:
         return redirect(back_url(clean, error=redir_err[0], error_description=redir_err[1]), 302)
     sess_user = session.get("username")
@@ -340,9 +345,8 @@ def authorize(request, session):
         return _form(clean, cl, sess_user, "Wrong username or password.", form)
     _throttle.success(ukey)
     _throttle.success(ikey)
-    if not auth.is_admin(username):
-        return _form(clean, cl, sess_user, "Only an admin can connect an app. Use an admin account.", form)
-    fields = {"preset": form["preset"], "approval": form["approval"], "console": form["console"], "target": "auto"}
+    fields = {"preset": form["preset"], "approval": form["approval"],
+              "console": form["console"] and auth.is_admin(username), "target": "auto"}
     _, err = mcpserver._clean(dict(fields, name="probe", user=username))
     if err:
         return _form(clean, cl, sess_user, err, form)
@@ -353,9 +357,10 @@ def authorize(request, session):
             del _codes[k]
         for k in [k for k, v in _spent.items() if v[1] < now]:
             del _spent[k]
-        _codes[_sha(code)] = dict(clean, user=username, fields=fields, exp=now + CODE_TTL, client_name=cl["name"])
-        cl["last_used"] = now
-        _save()
+        _codes[_sha(code)] = dict({k: v for k, v in clean.items() if k != "client"}, user=username, fields=fields, exp=now + CODE_TTL, client_name=cl["name"])
+        if not cl.get("adhoc"):
+            cl["last_used"] = now
+            _save()
     _audit(username, "mcp.oauth.approve", cl["name"], f"{form['preset']}/{form['approval']}", ip, True)
     return redirect(back_url(clean, code=code), 303)
 
@@ -372,6 +377,7 @@ def token(form, ip):
     if wait:
         return _oerr("slow_down", f"too many failed requests; try again in {wait}s", 429)
     gt = form.get("grant_type", "")
+    log.info("oauth token grant=%s client=%s ip=%s", gt, str(form.get("client_id", ""))[:40], ip)
     if gt == "authorization_code":
         res = _from_code(form)
     elif gt == "refresh_token":
@@ -465,6 +471,7 @@ def register_routes(app):
         if request.method == "OPTIONS":
             return cors(Response("", 204))
         body, status = register(request.get_json(silent=True), request.remote_addr or "")
+        log.info("oauth register status=%s %s", status, body.get("error", ""))
         resp = jsonify(body)
         resp.status_code = status
         return cors(resp)
@@ -482,6 +489,9 @@ def register_routes(app):
         if request.method == "OPTIONS":
             return cors(Response("", 204))
         data = request.form if request.form else (request.get_json(silent=True) or {})
+        data = dict(data)
+        if not data.get("client_id") and (request.authorization and request.authorization.username):
+            data["client_id"] = request.authorization.username      # client_secret_basic: the secret is not needed (PKCE)
         if not isinstance(data, dict) and not hasattr(data, "get"):
             data = {}
         body, status = token({k: str(v) for k, v in data.items()}, request.remote_addr or "")

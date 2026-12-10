@@ -5,6 +5,16 @@ All notable changes. The format follows [Keep a Changelog](https://keepachangelo
 
 ## 1.7.1 — 2026-12-10
 
+### Fixed (after first real use)
+- **The Allow button did nothing.** The approval page's `form-action 'self'` policy also blocks the redirect back to the
+  app after the POST, so browsers cancelled it. The policy is gone.
+- Assistants that skip registration or send odd registration data (Gemini, others) are accepted: an unregistered
+  `client_id` with a valid return address gets the page, marked as unverified; unknown grant types and a client secret
+  (Basic auth or form) are ignored instead of rejected. The page may now be shown inside an embedded window.
+- Any account can approve a connection (it acts as that account; a normal account stays in its own VM; Rconsole
+  commands stay admin-only). Registration, sign-in and token steps are now logged (`mcpoauth` in the service log) to
+  make a failing client easy to spot.
+
 ### Added
 - **The Claude app and claude.ai can now connect to the MCP server.** They cannot send a header token, so Rconsole
   now speaks the MCP OAuth flow (OAuth 2.1 with PKCE, dynamic client registration, protected-resource and

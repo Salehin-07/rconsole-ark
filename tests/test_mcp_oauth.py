@@ -133,8 +133,6 @@ class RegistrationTests(OAuthBase):
         r = self.c.post("/oauth/register", json={"redirect_uris": ["http://evil.example/cb"]})
         self.assertEqual((r.status_code, r.get_json()["error"]), (400, "invalid_redirect_uri"))
         self.assertEqual(self.c.post("/oauth/register", json={}).status_code, 400)
-        self.assertEqual(self.c.post("/oauth/register", json={"redirect_uris": [REDIRECT],
-                                                              "grant_types": ["password"]}).status_code, 400)
 
     def test_names_are_cleaned_and_registrations_are_rate_limited(self):
         r = self.c.post("/oauth/register", json={"client_name": "<b>x</b>\n" + "y" * 200, "redirect_uris": [REDIRECT]})
@@ -150,15 +148,15 @@ class RegistrationTests(OAuthBase):
 
 
 class AuthorizeTests(OAuthBase):
-    def test_the_page_names_the_app_and_cannot_be_framed(self):
+    def test_the_page_names_the_app_and_lets_the_redirect_back_through(self):
         cid = self.register()
         _, ch = pkce()
         r = self.c.get("/oauth/authorize", query_string=self.params(cid, ch))
         self.assertEqual(r.status_code, 200)
         self.assertIn(b"Claude", r.data)
         self.assertNotIn(b"This is not Claude", r.data)
-        self.assertEqual(r.headers["X-Frame-Options"], "DENY")
-        self.assertIn("frame-ancestors 'none'", r.headers["Content-Security-Policy"])
+        # form-action would also block the redirect back to the app after Allow (the button then does nothing)
+        self.assertNotIn("form-action", r.headers["Content-Security-Policy"])
 
     def test_a_stranger_redirect_gets_a_warning(self):
         cid = self.register(redirect="https://attacker.example/cb", name="Claude")
@@ -167,13 +165,33 @@ class AuthorizeTests(OAuthBase):
         self.assertIn(b"This is not Claude", r.data)
         self.assertIn(b"attacker.example", r.data)
 
-    def test_bad_client_or_redirect_is_a_page_never_a_redirect(self):
+    def test_bad_redirect_is_a_page_never_a_redirect(self):
         cid = self.register()
         _, ch = pkce()
-        for p in (self.params("rcc_nonexistent0000000000", ch), self.params(cid, ch, redirect_uri="https://evil.example/cb")):
+        for p in (self.params(cid, ch, redirect_uri="https://evil.example/cb"),
+                  self.params("rcc_nonexistent0000000000", ch, redirect_uri="http://evil.example/cb")):
             r = self.c.get("/oauth/authorize", query_string=p)
             self.assertEqual(r.status_code, 400)
             self.assertNotIn("Location", r.headers)
+
+    def test_an_app_that_never_registered_still_gets_the_page_with_a_warning(self):
+        _, ch = pkce()
+        r = self.c.get("/oauth/authorize", query_string=self.params("some-google-client-id", ch,
+                                                                    redirect_uri="http://localhost:7777/cb"))
+        self.assertEqual(r.status_code, 200)
+        self.assertIn(b"This is not Claude", r.data)
+
+    def test_unregistered_app_full_flow_with_a_basic_auth_client(self):
+        v, ch = pkce()
+        form = dict(self.params("some-google-client-id", ch, redirect_uri="http://localhost:7777/cb"), decision="allow",
+                    username="ark", password="adminpass123", preset="full", approval="exec")
+        code, _ = self.code_of(self.c.post("/oauth/authorize", data=form))
+        basic = base64.b64encode(b"some-google-client-id:ignored-secret").decode()
+        r = self.c.post("/oauth/token", headers={"Authorization": "Basic " + basic},
+                        data={"grant_type": "authorization_code", "code": code, "code_verifier": v,
+                              "redirect_uri": "http://localhost:7777/cb"})
+        self.assertEqual(r.status_code, 200, r.data)
+        self.assertEqual(self.rpc(r.get_json()["access_token"], "ping").status_code, 200)
 
     def test_pkce_is_required(self):
         cid = self.register()
@@ -214,13 +232,13 @@ class AuthorizeTests(OAuthBase):
         r = self.approve(cid, ch)
         self.assertIn(b"Too many failed attempts", r.data)
 
-    def test_only_admins_can_approve(self):
+    def test_any_account_can_approve_but_only_an_admin_gets_rconsole_commands(self):
         cid = self.register()
-        _, ch = pkce()
-        r = self.approve(cid, ch, username="alice", password="longenough1")
-        self.assertEqual(r.status_code, 200)
-        self.assertIn(b"Only an admin", r.data)
-        self.assertEqual(m.list_tokens(), [])
+        v, ch = pkce()
+        code, _ = self.code_of(self.approve(cid, ch, username="alice", password="longenough1", console="1"))
+        self.assertEqual(self.tokens(cid, code, v).status_code, 200)
+        (rec,) = m.list_tokens()
+        self.assertEqual((rec["user"], rec["console"]), ("alice", False))
 
     def test_deny_goes_back_with_access_denied(self):
         cid = self.register()
