@@ -1,7 +1,6 @@
 """OAuth sign-in for the MCP endpoint (Claude app, claude.ai): discovery, registration, approval page, tokens."""
 import base64
 import hashlib
-import re
 import secrets
 import time
 import unittest
@@ -9,7 +8,6 @@ from urllib.parse import parse_qs, urlsplit
 
 import helpers  # noqa: F401
 
-import auth
 import config
 import mcpoauth as o
 import mcpserver as m
