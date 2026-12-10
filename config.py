@@ -167,6 +167,9 @@ MCP = env_bool("RCONSOLE_MCP", False)
 # How long (seconds) a tool call that needs the owner's approval waits for the decision before it
 # tells the agent to retry later. 0 = never wait, answer "pending" at once.
 MCP_APPROVAL_WAIT = max(0, min(env_int("RCONSOLE_MCP_APPROVAL_WAIT", 20), 120))
+# Sign-in with OAuth for MCP clients that cannot send a header token (the Claude app, claude.ai, ChatGPT ...).
+# Only matters while MCP is on. Off: no OAuth addresses exist and /mcp accepts header tokens only.
+MCP_OAUTH = env_bool("RCONSOLE_MCP_OAUTH", True)
 
 # --- staying awake on free tiers (see keepalive.py) ---------------------------------
 # Free instances (Render, ...) sleep after ~15 minutes without inbound requests.

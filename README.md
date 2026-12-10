@@ -11,7 +11,7 @@
 > 🧾 **What's new** → [CHANGELOG.md](CHANGELOG.md) ·
 > ⬇️ **Self-host from a release** → [Releases](../../releases)
 
-**Version 1.7.0** · MIT licensed · made by Md Abu Salehin
+**Version 1.7.1** · MIT licensed · made by Md Abu Salehin
 
 **Free to host. Linux environments (PRoot) with a terminal, a file manager and a code editor, in any browser, phone included.**
 
@@ -33,7 +33,7 @@ bot, a scraper, a queue worker or a website. Why it exists and the long feature 
 - **Your own Linux systems** (Debian, Ubuntu, Kali, Arch, Alpine): per-user, root inside, no host privileges needed. PRoot-based, not true virtual machines. → [docs/vm.md](docs/vm.md)
 - **`service`** keeps bots and workers running (autostart, restart on crash, logs); **`expose`** publishes a web server at `/<name>/`. → [docs/hosting-apps.md](docs/hosting-apps.md)
 - **Cluster**: join several instances (more Render accounts, a VPS) into one: same accounts, files and services on every node, combined memory and CPU, failover, no added latency; or the new **unified** mode where every node is the same single console and the head places the work. → [docs/cluster.md](docs/cluster.md)
-- **AI agents over MCP**: let Claude Code, Codex, OpenCode or any MCP client run commands and edit files here with tokens you control: least privilege, approvals from the dashboard, full audit. → [docs/mcp.md](docs/mcp.md)
+- **AI agents over MCP**: let the Claude app and claude.ai (sign-in, no token), Claude Code, Codex, OpenCode or any MCP client run commands and edit files here with tokens you control: least privilege, approvals from the dashboard, full audit. → [docs/mcp.md](docs/mcp.md)
 - **Free-tier helpers**: a keep-alive ping, encrypted backups to a private git repo with automatic restore, files kept in your GitHub repo, `sudo reboot`. → [docs/backup.md](docs/backup.md), [docs/repo-storage.md](docs/repo-storage.md)
 - **An AI agent** (`sudo agent`) that works inside the console: it knows Rconsole, your host or VM and your folders, and learns new tasks from skills. → [docs/ai-agent.md](docs/ai-agent.md)
 - **`rconsole update`**: checksum-verified self-update with automatic rollback. → [docs/upgrading.md](docs/upgrading.md)

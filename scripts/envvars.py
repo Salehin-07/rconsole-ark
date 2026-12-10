@@ -169,6 +169,10 @@ VARS = [
     ("mcp", "RCONSOLE_MCP", "`0` (off)",
      "Switch the MCP server on: AI agents (Claude Code, Codex, OpenCode, ...) can then work here at `/mcp` with a "
      "token you make in Dashboard > AI agents (MCP). Off, `/mcp` answers 404.", "all"),
+    ("mcp", "RCONSOLE_MCP_OAUTH", "`1` (on)",
+     "Let the Claude app, claude.ai and other clients that cannot send a header token connect by signing in here "
+     "(OAuth 2.1) and approving; each connection shows up as a token you can switch off or revoke. Needs "
+     "`RCONSOLE_MCP`. `0` turns the sign-in addresses off.", "all"),
     ("mcp", "RCONSOLE_MCP_APPROVAL_WAIT", "`20`",
      "Seconds a call that needs your approval waits for your decision before the agent is told to retry (0 to 120; "
      "0 answers \"pending\" at once).", "all"),

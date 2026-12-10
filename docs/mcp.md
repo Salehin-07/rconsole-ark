@@ -11,7 +11,7 @@ everything in **Dashboard → AI agents (MCP)**.
    While it is off, `/mcp` answers 404 like any unknown page.
 2. Make a token: **New token**, or `sudo mcp new laptop --user agent --preset full`. The secret
    (`rcm_xxxxxxxx.…`) is shown **once**. Only a hash is stored.
-3. Give it to the agent. The address is `https://<your-rconsole>/mcp` and the header is
+3. Give it to the agent. The address is `https://<your-rconsole>/mcp`. Clients that can send a header use
    `Authorization: Bearer <token>`:
 
 ```bash
@@ -35,8 +35,36 @@ http_headers = { Authorization = "Bearer rcm_..." }
 ```
 
 The agent should call `rconsole_info` first: it says who the token acts as, where commands run and what is allowed.
-Web connectors that only support OAuth (the claude.ai website's custom connectors) are not supported in this version;
-use a client that can send a header, or the bridge above.
+
+## The Claude app and claude.ai: sign in, no token
+
+The Claude app and the claude.ai website cannot send a header; they sign in with **OAuth** instead (on by default
+while MCP is on, `RCONSOLE_MCP_OAUTH`). You do not make a token:
+
+1. In Claude: **Settings → Connectors → Add custom connector**. Name it, and for the URL enter
+   `https://<your-rconsole>/mcp`. Leave any "OAuth client ID / secret" fields empty (clients register themselves).
+2. Claude opens an Rconsole page. Enter the **username and password of an admin**, choose what it may do
+   (preset and approvals; the default is *full* with *ask before changes*) and press **Allow**.
+3. Claude is sent back and the connector is live. In **Dashboard → AI agents (MCP)** it appears as a token named
+   `Claude oauth` that you can edit, turn off or revoke like any other.
+
+How it behaves:
+
+- The page asks for the **password again**, even when you are already signed in, and only an **admin** can approve.
+  Where the app will be sent back to is shown; anything other than `claude.ai` / `claude.com` gets a red warning.
+- Access tokens last **1 hour** and are renewed by the client with a refresh token that lasts **30 days** and changes on
+  every use. A refresh token used twice (a copy was stolen) revokes the whole connection. Approve again after 30 idle days.
+- Turning the connector off or revoking it in the dashboard cuts it off at once, refresh included.
+- Everything else (presets, approvals, blocked commands, audit, rate limit) applies exactly as for a header token.
+- ChatGPT, Cursor and other clients that speak the same MCP OAuth flow work the same way.
+
+It needs the server to be reachable on its **public https address** (any normal deploy); `http://localhost`
+works for testing with the MCP Inspector. If the page shows "not registered", remove the connector in Claude and add
+it again (the server forgot the app, for example after a restart without backups).
+
+Endpoints, for the curious: `/.well-known/oauth-protected-resource`, `/.well-known/oauth-authorization-server`,
+`/oauth/register` (dynamic client registration, rate limited), `/oauth/authorize`, `/oauth/token`. Only PKCE `S256`,
+only public clients, only the `authorization_code` and `refresh_token` grants.
 
 ## What a token can do
 
@@ -65,8 +93,9 @@ is enough for most commands.
 ## Safety, in plain words
 
 - **Off by default**, and the endpoint hides itself (404) while off.
-- **Header tokens only**, never in the address (those end up in logs). 256-bit random, hashed at rest, shown once,
-  expiring. Wrong guesses are throttled per address. A browser from another website cannot call it.
+- **Tokens only**: a header token, or an OAuth grant an admin approved with their password. Never in the address
+  (those end up in logs). 256-bit random, hashed at rest, shown once, expiring. Wrong guesses are throttled per
+  address. A browser from another website cannot call it.
 - **Least privilege**: bind a token to a normal account (`sudo suser agent`) and the worst case is that account's VM.
   The dashboard labels each token low, medium or high risk and asks twice before a *full / never ask / host* token.
 - **Always blocked, for every token**: destructive host commands (`rm -rf /`, disk writes, ...), the server's secret
@@ -87,9 +116,10 @@ is enough for most commands.
   backup repo **immediately**, and a restart on a fresh disk restores the tokens. Without backups, a host whose disk is
   wiped on restart (Render free) loses its tokens; the dashboard warns about it. Usage counters (last used, calls) are
   kept apart and are not backed up.
-- In a [cluster](cluster.md) every node answers `/mcp`; tokens are per node (in unified mode members forward to the head).
+- In a [cluster](cluster.md) every node answers `/mcp`; tokens and OAuth grants are per node (in unified mode members
+  forward to the head, so connect Claude to any node's URL and it lands on the head).
 - Commands run with a 60 s default timeout (600 max). Use `background: true` for servers and watchers, then
   `bash_output`.
 - Files an agent wrote through MCP are ordinary files of the account: they follow [repo storage](repo-storage.md)
   and backups like everything else.
-- Limits: JSON responses only (no server-sent streams), no sessions, no OAuth.
+- Limits: JSON responses only (no server-sent streams), no sessions. OAuth grants are made by admins only.

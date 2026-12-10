@@ -39,6 +39,7 @@ import clusterio
 import clusterfs
 import config
 import dashboard
+import mcpoauth
 import mcpserver
 import dbview
 import vmports
@@ -271,6 +272,8 @@ def origin_check():
     # websockets anyway), so a cross-site page can't reach it through a proxy route.
     if (request.endpoint or "").startswith("proxy") and not is_ws:
         return None
+    if request.endpoint in ("mcp_oauth_register", "mcp_oauth_token"):
+        return None            # no cookies involved: OAuth clients (some in a browser) call these cross-origin
     if request.method in _SAFE_METHODS and not is_ws:
         return None
     # Sec-Fetch-Site is set by the browser itself and cannot be forged by a web
@@ -336,7 +339,8 @@ def unified_gate():
 @app.before_request
 def guard():
     # Allow login page, health probe and static assets without a session.
-    if request.endpoint in ("login", "static", "healthz", "cluster_op", "cluster_sso", "cluster_pty", "mcp_endpoint"):
+    if request.endpoint in ("login", "static", "healthz", "cluster_op", "cluster_sso", "cluster_pty", "mcp_endpoint") \
+            or (request.endpoint or "").startswith("mcp_oauth"):
         return
     if _public_exposure_request():
         return
@@ -587,6 +591,7 @@ def _dash_admin():
 
 app.register_blueprint(agent_web.bp)
 mcpserver.register(app)
+mcpoauth.register_routes(app)
 
 
 @app.get("/dashboard")

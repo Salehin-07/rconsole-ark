@@ -726,6 +726,7 @@
       const power = h("label", { class: "switch-row" }, h("input", { type: "checkbox", role: "switch", checked: d.enabled ? "" : null, onchange: (e) => act({ action: "mcp.enable", enabled: e.target.checked }) }),
         h("span", {}, h("b", {}, d.enabled ? "MCP server is on" : "MCP server is off"), h("small", {}, d.enabled ? "Agents with a valid token can connect." : "Nothing can connect; /mcp answers 404.")));
       const head = h("div", { class: "card" }, h("h3", {}, "Connect an AI agent"),
+        h("p", { class: "hint" }, "Claude app or claude.ai: Settings → Connectors → Add custom connector, URL ", h("code", {}, base), ". No token needed: Claude opens a page here where you sign in as an admin and approve. It then appears in the list below."),
         h("p", { class: "hint" }, "Claude Code, Codex, OpenCode and other MCP clients can run commands and edit files here, as an account you choose, with limits you set. Everything they do is listed below, and anything that changes something can wait for your approval."),
         h("div", { class: "kv" }, h("span", {}, "Address"), h("code", {}, base)), power,
         h("div", { class: "prov-actions" }, h("button", { type: "button", class: "b solid", onclick: newToken }, "New token"),
@@ -740,7 +741,7 @@
 
       const rows = d.tokens.map((t) => {
         const st = !t.user_ok ? h("span", { class: "pill bad" }, "account gone") : t.expired ? h("span", { class: "pill bad" }, "expired") : t.enabled ? h("span", { class: "pill ok" }, "on") : h("span", { class: "pill" }, "off");
-        return h("tr", {}, td(h("div", {}, h("b", {}, t.name), h("div", { class: "dim" }, t.hint)), ""), td(t.user), td(t.preset + (t.console ? " + commands" : "")),
+        return h("tr", {}, td(h("div", {}, h("b", {}, t.name), t.oauth ? h("span", { class: "pill" }, "sign-in: " + t.oauth) : null, h("div", { class: "dim" }, t.oauth ? "renews itself" : t.hint)), ""), td(t.user), td(t.preset + (t.console ? " + commands" : "")),
           td(t.approval), td(riskChip(t.risk)), td(st), td(t.expires ? new Date(t.expires * 1000).toLocaleDateString() : "never"), td(t.calls ? when(t.last_used) + (t.last_ip ? " from " + t.last_ip : "") : "never used"),
           td(h("div", { class: "row-actions" }, btn("Edit", () => edit(t)), btn(t.enabled ? "Turn off" : "Turn on", () => act({ action: "mcp.token.update", id: t.id, enabled: !t.enabled })),
             btn("Revoke", () => act({ action: "mcp.token.revoke", id: t.id }, { confirm: { title: "Revoke " + t.name + "?", body: "The agent using it is cut off at once.", ok: "Revoke" } }), "danger"))));

@@ -1,6 +1,6 @@
 # Rconsole features
 
-Every feature of Rconsole 1.7.0, by area. This is the **map**; the details live in
+Every feature of Rconsole 1.7.1, by area. This is the **map**; the details live in
 [COMMANDS.md](COMMANDS.md) (each command, option and example), [README.md](README.md) (setup, configuration,
 security model), [DEPLOY.md](DEPLOY.md) and [FREE_HOSTING.md](FREE_HOSTING.md). A test fails when a command exists
 that is not mentioned here or in COMMANDS.md.
@@ -218,7 +218,7 @@ Output is a rolling buffer; kills take the whole process tree.
 |---|---|
 | **`env`** | 🔒 Per-user environment variables exported into every command and VM (values masked when listed): `sudo env`, `set K=V`, `unset K`, `import` (copy known provider keys from the server). |
 | **`agent`** | 🔒 AI coding and operations agent with its own page: streaming chat, tool cards, colour diffs, approval modes (plan / ask / edit / auto), `@file` mentions, `AGENTS.md`, slash commands, `/undo`, saved sessions (continue, branch, export), reconnects after a dropped connection. Providers set up in **Dashboard → AI agent**: OpenRouter, Hugging Face, OpenAI, Anthropic, Groq, Gemini, DeepSeek, Mistral, xAI, Together, Cerebras, Fireworks, NVIDIA, Ollama, LM Studio or any OpenAI-compatible server. Knows it runs inside Rconsole (its commands, host or VM, working directory) and keeps new projects in their own folder. **Skills** (`SKILL.md` folders like OpenCode and Claude Code; `/skills add owner/repo`). Searchable model browser. `sudo agent -p "task"` for one-shot, `--cli` for a plain console session. |
-| **`mcp`** | 🔒 **MCP server** at `/mcp` (Streamable HTTP): Claude Code, Codex, OpenCode and other MCP clients run commands, read/write/edit/search files and (optionally) Rconsole commands (`service`, `expose`, `vm`). Off by default; bearer tokens only (hashed, shown once, expiry, IP allow-list, rate limit); presets read/edit/full; bound to one account (a normal account stays inside its VM); approvals from the dashboard for anything that changes things; destructive and secret-reading commands blocked; every call audited. Dashboard → AI agents (MCP). |
+| **`mcp`** | 🔒 **MCP server** at `/mcp` (Streamable HTTP): Claude Code, Codex, OpenCode and other MCP clients run commands, read/write/edit/search files and (optionally) Rconsole commands (`service`, `expose`, `vm`). Off by default; bearer tokens (hashed, shown once, expiry, IP allow-list, rate limit) or **OAuth sign-in** so the Claude app and claude.ai connect with no token (admin password + approval page, rotating refresh tokens); presets read/edit/full; bound to one account (a normal account stays inside its VM); approvals from the dashboard for anything that changes things; destructive and secret-reading commands blocked; every call audited. Dashboard → AI agents (MCP). |
 | **`opencode`** | 🔒 Launches the OpenCode terminal AI; installs it as a background job on first use; `sudo opencode run "prompt"` for one prompt. |
 
 ---
@@ -275,7 +275,7 @@ All through environment variables (`config.py`); the full table with defaults is
 | Staying awake | `RCONSOLE_KEEPALIVE`, `RCONSOLE_KEEPALIVE_INTERVAL`, `RCONSOLE_KEEPALIVE_EXTRA` |
 | Cluster (several instances as one) | `RCONSOLE_CLUSTER_KEY`, `RCONSOLE_CLUSTER_JOIN`, `RCONSOLE_CLUSTER_NAME`, `RCONSOLE_CLUSTER_ROLE`, `RCONSOLE_CLUSTER_MODE`, `RCONSOLE_CLUSTER_URL`, `RCONSOLE_CLUSTER_TAGS`, `RCONSOLE_CLUSTER_PRIORITY`, `RCONSOLE_CLUSTER_FAILOVER`, `RCONSOLE_CLUSTER_FILES`, `RCONSOLE_CLUSTER_FILES_MAX_MB` |
 | Backups and restore | `RCONSOLE_BACKUP_URL`, `RCONSOLE_BACKUP_TOKEN`, `RCONSOLE_BACKUP_USER`, `RCONSOLE_BACKUP_BRANCH`, `RCONSOLE_BACKUP_DIR`, `RCONSOLE_BACKUP_PASSPHRASE`, `RCONSOLE_BACKUP_ENCRYPT`, `RCONSOLE_BACKUP_INTERVAL`, `RCONSOLE_BACKUP_MAX_MB`, `RCONSOLE_RESTORE_SETUP`, `RCONSOLE_RESTORE_DEPS` |
-| MCP server (AI agents) | `RCONSOLE_MCP`, `RCONSOLE_MCP_APPROVAL_WAIT` |
+| MCP server (AI agents) | `RCONSOLE_MCP`, `RCONSOLE_MCP_OAUTH`, `RCONSOLE_MCP_APPROVAL_WAIT` |
 | Files in your GitHub repo | `RCONSOLE_STORAGE`, `RCONSOLE_STORAGE_ENCRYPT`, `RCONSOLE_STORAGE_BRANCH`, `RCONSOLE_STORAGE_CHUNK_MB`, `RCONSOLE_STORAGE_CACHE_MB`, `RCONSOLE_STORAGE_STUB_MB`, `RCONSOLE_STORAGE_INTERVAL` |
 | Updating | `RCONSOLE_UPDATE_REPO`, `RCONSOLE_UPDATE_TOKEN`, `RCONSOLE_UPDATE_API` |
 | Docker Compose files | `RCONSOLE_DOMAIN`, `RCONSOLE_VERSION` |

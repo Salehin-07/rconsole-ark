@@ -61,6 +61,10 @@ BASH_TIMEOUT = 60                              # default seconds for a command; 
 BASH_TIMEOUT_MAX = 600
 
 _TOKEN_RE = re.compile(r"^rcm_([0-9a-f]{8})\.([A-Za-z0-9_-]{40,64})$")
+_REFRESH_RE = re.compile(r"^rcr_([0-9a-f]{8})\.([A-Za-z0-9_-]{40,64})$")
+OAUTH_ACCESS_TTL = 3600                        # an OAuth access token lasts an hour; the client then refreshes
+OAUTH_REFRESH_TTL = 30 * 86400                 # a grant nobody refreshes for 30 days is gone
+OAUTH_REUSE_GRACE = 60                         # a just-replaced refresh token seen again this soon is a retry, not theft
 _NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 ._-]{0,39}$")
 _TARGET_OK = re.compile(r"^(auto|host|vm:[A-Za-z0-9._-]{1,32})$")
 
@@ -259,6 +263,99 @@ def create_token(actor, fields, ttl_days=30):
     return f"rcm_{tid}.{secret}", public(rec)
 
 
+def _new_id(db):
+    tid = secrets.token_hex(4)
+    while tid in db["tokens"]:
+        tid = secrets.token_hex(4)
+    return tid
+
+
+def oauth_grant(client_id, client_name, user, fields):
+    """Make (or renew) the grant of one OAuth client for one account.
+
+    A grant is an ordinary token record with an ``oauth`` part, so presets, approvals, the dashboard list,
+    revoke and the audit all apply to it unchanged. Re-authorizing the same client replaces its record.
+    Returns ``((access, refresh, expires_in), record)`` or ``(None, error)``.
+    """
+    base = re.sub(r"[^A-Za-z0-9 ._-]", "", client_name or "").strip()[:26].strip(" ._-") or "client"
+    with _lock:
+        db = _load()
+        old = next((t for t in db["tokens"].values()
+                    if (t.get("oauth") or {}).get("client_id") == client_id and t["user"] == user), None)
+        tid = old["id"] if old else _new_id(db)
+        if not old and len(db["tokens"]) >= MAX_TOKENS:
+            return None, f"at most {MAX_TOKENS} tokens; revoke one you no longer use"
+        name = f"{base} oauth"
+        if any(t["id"] != tid and t["name"].lower() == name.lower() for t in db["tokens"].values()):
+            name = f"{base} oauth {tid[:4]}"
+        clean, err = _clean(dict(fields, name=name, user=user))
+        if err:
+            return None, err
+        access, refresh, now = secrets.token_urlsafe(32), secrets.token_urlsafe(32), time.time()
+        rec = dict(clean, id=tid, hash=hashlib.sha256(access.encode()).hexdigest(), enabled=True,
+                   created=old["created"] if old else now, created_by=user, expires=now + OAUTH_ACCESS_TTL,
+                   oauth={"client_id": client_id, "client_name": (client_name or "")[:60],
+                          "refresh_hash": hashlib.sha256(refresh.encode()).hexdigest(),
+                          "refresh_expires": now + OAUTH_REFRESH_TTL, "rotated": now, "prev_refresh": ""})
+        before = db["tokens"].get(tid)
+        db["tokens"][tid] = rec
+        try:
+            _save()
+        except OSError as e:
+            if before is None:
+                del db["tokens"][tid]
+            else:
+                db["tokens"][tid] = before
+            return None, f"could not save the grant: {e}"
+        if old:
+            _purge_runtime(tid)
+    return (f"rcm_{tid}.{access}", f"rcr_{tid}.{refresh}", OAUTH_ACCESS_TTL), public(rec)
+
+
+def oauth_refresh(refresh_token, client_id):
+    """Swap a refresh token for a new pair (the old refresh token stops working).
+
+    Returns ``((access, refresh, expires_in), record)`` or ``(None, reason)``. Presenting a refresh token that was
+    already replaced is how a stolen copy shows itself: after a short grace (for a client that retried) it
+    revokes the whole grant.
+    """
+    m = _REFRESH_RE.match(refresh_token or "")
+    if not m:
+        return None, "invalid refresh token"
+    h = hashlib.sha256(m.group(2).encode()).hexdigest()
+    with _lock:
+        db = _load()
+        rec = db["tokens"].get(m.group(1))
+        o = (rec or {}).get("oauth")
+        if not o or o.get("client_id") != client_id:
+            return None, "invalid refresh token"
+        now = time.time()
+        if o.get("prev_refresh") and hmac.compare_digest(o["prev_refresh"], h):
+            if now - o.get("rotated", 0) > OAUTH_REUSE_GRACE:
+                revoke(rec["id"])
+            return None, "invalid refresh token"
+        if (not hmac.compare_digest(o["refresh_hash"], h) or o["refresh_expires"] < now
+                or not rec.get("enabled") or auth.get_user(rec["user"]) is None):
+            return None, "invalid refresh token"
+        access, refresh = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
+        saved = (rec["hash"], rec["expires"], dict(o))
+        rec["hash"] = hashlib.sha256(access.encode()).hexdigest()
+        rec["expires"] = now + OAUTH_ACCESS_TTL
+        o.update(prev_refresh=o["refresh_hash"], refresh_hash=hashlib.sha256(refresh.encode()).hexdigest(),
+                 refresh_expires=now + OAUTH_REFRESH_TTL, rotated=now)
+        try:
+            _save()
+        except OSError:
+            rec["hash"], rec["expires"] = saved[0], saved[1]
+            rec["oauth"] = saved[2]
+            return None, "could not save the grant"
+    return (f"rcm_{rec['id']}.{access}", f"rcr_{rec['id']}.{refresh}", OAUTH_ACCESS_TTL), public(rec)
+
+
+def oauth_enabled():
+    return enabled() and bool(config.MCP_OAUTH)
+
+
 def update_token(tid, fields, extend_days=None):
     """Change a token's policy. Returns ``(ok, message)``."""
     with _lock:
@@ -337,7 +434,11 @@ def public(rec):
                                  "enabled", "created", "created_by", "expires")}
     u = _usage_load().get(rec["id"]) or {}
     r.update(last_used=u.get("last_used", 0), last_ip=u.get("last_ip", ""), calls=u.get("calls", 0))
-    r["expired"] = bool(rec.get("expires") and rec["expires"] < now)
+    o = rec.get("oauth") or {}
+    r["oauth"] = o.get("client_name") or ("OAuth client" if o else "")
+    r["expired"] = bool(o["refresh_expires"] < now) if o else bool(rec.get("expires") and rec["expires"] < now)
+    if o:
+        r["expires"] = o["refresh_expires"]
     r["user_ok"] = auth.get_user(rec["user"]) is not None
     r["risk"] = risk(rec)
     r["hint"] = f"rcm_{rec['id']}.…"
@@ -404,6 +505,8 @@ def authenticate(header, ip):
     if not good:
         _throttle.failure(key)
         return None, "invalid token"
+    if rec.get("oauth") and rec.get("expires") and rec["expires"] < time.time():
+        return None, "invalid token"                   # the access token ran out: the client refreshes, not a guess
     if (not rec.get("enabled") or (rec.get("expires") and rec["expires"] < time.time())
             or auth.get_user(rec["user"]) is None or not _ip_allowed(rec, ip or "")):
         _throttle.failure(key)
@@ -962,7 +1065,10 @@ def register(app):
         if err:
             r = jsonify(error=err)
             r.status_code = 429 if err.startswith("too many") else 401
-            r.headers["WWW-Authenticate"] = 'Bearer realm="rconsole"'
+            challenge = 'Bearer realm="rconsole"'
+            if oauth_enabled():                        # tells OAuth clients where to start (RFC 9728)
+                challenge += f', resource_metadata="{request.url_root.rstrip("/")}/.well-known/oauth-protected-resource"'
+            r.headers["WWW-Authenticate"] = challenge
             return r
         ver = request.headers.get("MCP-Protocol-Version")
         if ver and ver not in PROTOCOLS:

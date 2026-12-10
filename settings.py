@@ -207,6 +207,9 @@ SETTINGS = [
     _B("RCONSOLE_MCP", "mcp", "MCP server (AI agents)", "MCP", False,
        help="Lets Claude Code, Codex, OpenCode and other MCP clients work here with a token you create. "
             "Off: the /mcp address answers 404."),
+    _B("RCONSOLE_MCP_OAUTH", "mcp", "Sign-in for the Claude app and claude.ai (OAuth)", "MCP_OAUTH", True,
+       help="Lets clients that cannot send a token header, such as the Claude app and claude.ai, connect by signing in "
+            "here and approving. Needs the MCP server on. Off: header tokens only."),
     _I("RCONSOLE_MCP_APPROVAL_WAIT", "mcp", "Wait for approval (s)", "MCP_APPROVAL_WAIT", 20, 0, 120,
        help="How long a call that needs your approval waits for you before the agent is told to retry. 0 answers at once."),
     # ---- update

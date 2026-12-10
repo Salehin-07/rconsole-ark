@@ -3,6 +3,32 @@
 All notable changes. The format follows [Keep a Changelog](https://keepachangelog.com/); versions follow
 [Semantic Versioning](https://semver.org/).
 
+## 1.7.1 — 2026-12-10
+
+### Added
+- **The Claude app and claude.ai can now connect to the MCP server.** They cannot send a header token, so Rconsole
+  now speaks the MCP OAuth flow (OAuth 2.1 with PKCE, dynamic client registration, protected-resource and
+  authorization-server metadata, refresh tokens). In Claude: Settings → Connectors → Add custom connector → URL
+  `https://<your-rconsole>/mcp`; Claude opens a page here where an admin signs in (password again, even when already
+  signed in), picks the preset and approvals, and presses **Allow**. ChatGPT, Cursor and other clients with the same
+  flow work too. Guide: `docs/mcp.md`.
+- Each OAuth connection appears in Dashboard → AI agents (MCP) as a normal token (`Claude oauth`): same presets,
+  approvals, hard stops, rate limit and audit; **Turn off** / **Revoke** cut it off at once, refresh included.
+- Setting `RCONSOLE_MCP_OAUTH` (default on, also in Dashboard → Settings) turns the sign-in addresses off; header
+  tokens keep working either way.
+
+### Security
+- Only an admin can approve, and the approval page demands the password every time. It cannot be framed, shows where
+  the app will be sent back to and warns in red when that is not claude.ai / claude.com, and never redirects to an
+  unregistered address.
+- Authorization codes last 2 minutes and work once (a replayed code revokes what it issued). Access tokens last an
+  hour; refresh tokens last 30 days, rotate on every use, and a replaced one seen again revokes the connection.
+  Registration is rate limited and gives a client nothing without an admin's approval.
+
+### Changed
+- `/mcp` answers 401 with `WWW-Authenticate: Bearer ... resource_metadata=...` (when OAuth is on) so clients find the
+  sign-in; an access token that merely ran out is not counted as a failed guess.
+
 ## 1.7.0 — 2026-12-10
 
 ### Added
