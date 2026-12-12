@@ -16,6 +16,7 @@ settingsfile.inject()                       # options saved from the dashboard (
 
 bind = f"0.0.0.0:{os.environ.get('PORT', '5000')}"
 workers = 1                                  # in-memory state: never raise this
+limit_request_line = 8190                    # OAuth sign-in addresses (long redirect_uri, state) pass 4094
 worker_class = "gthread"                     # flask-sock websockets need threads
 threads = int(os.environ.get("RCONSOLE_THREADS", "64"))
 timeout = 120                                # worker-heartbeat; requests may run longer

@@ -90,7 +90,7 @@ class DiscoveryTests(OAuthBase):
         self.assertEqual(md["issuer"], "http://localhost")
         self.assertEqual(md["registration_endpoint"], "http://localhost/oauth/register")
         self.assertEqual(md["code_challenge_methods_supported"], ["S256"])
-        self.assertEqual(md["token_endpoint_auth_methods_supported"], ["none"])
+        self.assertEqual(md["token_endpoint_auth_methods_supported"], ["none", "client_secret_post", "client_secret_basic"])
 
     def test_everything_is_404_while_oauth_or_mcp_is_off(self):
         paths = ("/.well-known/oauth-protected-resource", "/.well-known/oauth-authorization-server")
@@ -143,6 +143,46 @@ class RegistrationTests(OAuthBase):
     def test_registration_works_from_a_browser_origin(self):
         r = self.c.post("/oauth/register", json={"redirect_uris": [REDIRECT]}, headers={"Origin": "https://inspector.example"})
         self.assertEqual(r.status_code, 201)
+
+
+class GeminiTests(OAuthBase):
+    """What the Gemini web app sends: six return addresses, a client secret and a long state."""
+    URIS = [f"https://oauth-redirect{h}.googleusercontent.com/{p}/user_bound_custom-mcp-52daa21ec0e98956d5f21956"
+            for h in ("", "-sandbox", "-test") for p in ("r", "a")]
+
+    def reg(self, method="client_secret_post"):
+        body, status = o.register({"client_name": "Google", "redirect_uris": self.URIS,
+                                   "token_endpoint_auth_method": method}, "1.2.3.4")
+        self.assertEqual(status, 201, body)
+        return body
+
+    def test_six_addresses_and_a_secret_are_accepted(self):
+        body = self.reg()
+        self.assertEqual(body["redirect_uris"], self.URIS)
+        self.assertEqual(body["token_endpoint_auth_method"], "client_secret_post")
+        self.assertTrue(body["client_secret"])
+        self.assertNotIn(body["client_secret"], o._path().read_text())
+        self.assertNotIn("client_secret", self.reg("none"))
+
+    def test_the_secret_is_checked_at_the_token_step(self):
+        body = self.reg()
+        form = {"grant_type": "refresh_token", "client_id": body["client_id"], "refresh_token": "x"}
+        for bad in ({}, {"client_secret": "wrong"}):
+            res, status = o.token({**form, **bad}, "1.2.3.4")
+            self.assertEqual((status, res["error"]), (401, "invalid_client"))
+        res, status = o.token({**form, "client_secret": body["client_secret"]}, "1.2.3.4")
+        self.assertEqual(res["error"], "invalid_grant")
+
+    def test_full_flow_with_a_long_state(self):
+        body, state = self.reg(), "s" * 2000
+        verifier, challenge = pkce()
+        redirect = self.URIS[0]
+        resp = self.approve(body["client_id"], challenge, redirect_uri=redirect, state=state)
+        back = parse_qs(urlsplit(resp.headers["Location"]).query)
+        self.assertEqual(back["state"], [state])
+        res = self.tokens(body["client_id"], back["code"][0], verifier, redirect_uri=redirect,
+                          client_secret=body["client_secret"])
+        self.assertEqual(res.status_code, 200, res.get_json())
 
 
 class AuthorizeTests(OAuthBase):

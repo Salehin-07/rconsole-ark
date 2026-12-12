@@ -3,6 +3,20 @@
 All notable changes. The format follows [Keep a Changelog](https://keepachangelog.com/); versions follow
 [Semantic Versioning](https://semver.org/).
 
+## 1.7.2 — 2026-12-12
+
+### Fixed
+- **Gemini on the web can connect.** It showed "The Google redirect URL was rejected by the server" because it registers
+  six return addresses and Rconsole accepted at most five. The limit is now 20.
+- Clients that ask for a client secret at registration (`client_secret_post` or `client_secret_basic`) now get one, and
+  it is checked at the token step. Public clients such as Claude work as before.
+- A long `state` value is no longer cut to 500 characters, which would have broken the way back to the app. Longer
+  redirect addresses (up to 1000 characters) are accepted.
+
+### Added
+- The approval page names Gemini when the connection returns to Google, and still asks you to approve only a
+  connection you started yourself.
+
 ## 1.7.1 — 2026-12-10
 
 ### Fixed (after first real use)

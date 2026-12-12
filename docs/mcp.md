@@ -56,6 +56,8 @@ How it behaves:
   every use. A refresh token used twice (a copy was stolen) revokes the whole connection. Approve again after 30 idle days.
 - Turning the connector off or revoking it in the dashboard cuts it off at once, refresh included.
 - Everything else (presets, approvals, blocked commands, audit, rate limit) applies exactly as for a header token.
+- **Gemini (web):** add a custom connected app with the `/mcp` URL and leave client ID and secret empty. The approval
+  page names Gemini and reminds you to approve only a connection you started yourself.
 - ChatGPT, Cursor and other clients that speak the same MCP OAuth flow work the same way.
 
 It needs the server to be reachable on its **public https address** (any normal deploy); `http://localhost`

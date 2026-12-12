@@ -125,7 +125,7 @@ history
 Prints your username.
 
 ### `version`
-Prints the rconsole version, e.g. `rconsole 1.7.1` (also in the first line of `help` and at `/healthz`).
+Prints the rconsole version, e.g. `rconsole 1.7.2` (also in the first line of `help` and at `/healthz`).
 `rconsole version` prints more (where it is installed, the last update).
 
 ### `cd`

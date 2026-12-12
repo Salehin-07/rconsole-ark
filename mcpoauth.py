@@ -7,7 +7,7 @@ This is the flow the MCP authorization spec (2025-06-18) describes:
 
 * ``/.well-known/oauth-protected-resource``   RFC 9728: ``/mcp`` is protected, and by whom
 * ``/.well-known/oauth-authorization-server`` RFC 8414: where register / authorize / token are
-* ``POST /oauth/register``                    RFC 7591: dynamic client registration (public clients only)
+* ``POST /oauth/register``                    RFC 7591: dynamic client registration (public, or with a secret)
 * ``GET|POST /oauth/authorize``               sign in, choose what the client may do, approve (PKCE ``S256`` required)
 * ``POST /oauth/token``                       code -> access + refresh token; refresh tokens rotate
 
@@ -36,7 +36,7 @@ import secrets
 import threading
 import time
 from pathlib import Path
-from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+from urllib.parse import parse_qsl, unquote, urlencode, urlsplit, urlunsplit
 
 import auth
 import config
@@ -46,11 +46,16 @@ log = logging.getLogger("mcpoauth")
 CODE_TTL = 120
 MAX_CLIENTS = 200
 CLIENT_IDLE_DAYS = 30
-MAX_REDIRECTS = 5
+MAX_REDIRECTS = 20                                # Gemini registers 6 (3 Google hosts x /r/ and /a/)
+MAX_URI = 1000                                    # its addresses carry a user id and your host name
+MAX_STATE = 4096                                  # returned exactly as sent; refused, never cut, when longer
+SECRET_METHODS = ("client_secret_post", "client_secret_basic")
 SCOPE = "mcp"
 _BAD_SCHEMES = {"javascript", "data", "file", "vbscript", "about", "blob", "ftp", "ws", "wss"}
 _LOOPBACK = {"localhost", "127.0.0.1", "[::1]", "::1"}
 _TRUSTED_HOSTS = {"claude.ai": "Claude", "claude.com": "Claude", "www.claude.ai": "Claude"}
+# Named on the page but still warned about: the address alone does not say whose Gemini account is connecting.
+_GEMINI_HOSTS = {f"oauth-redirect{x}.googleusercontent.com" for x in ("", "-sandbox", "-test")}
 _VERIFIER_RE = re.compile(r"^[A-Za-z0-9._~-]{43,128}$")
 _CHALLENGE_RE = re.compile(r"^[A-Za-z0-9_-]{43}$")
 _CLIENT_ID_RE = re.compile(r"^rcc_[A-Za-z0-9_-]{16,40}$")
@@ -109,7 +114,7 @@ def _clean_name(name):
 
 def check_redirect(uri):
     """Is this an acceptable redirect URI? Returns an error text or ``None``."""
-    if not isinstance(uri, str) or not uri or len(uri) > 400 or any(c in uri for c in " \t\r\n\\"):
+    if not isinstance(uri, str) or not uri or len(uri) > MAX_URI or any(c in uri for c in " \t\r\n\\"):
         return "redirect_uri must be a URL"
     u = urlsplit(uri)
     if u.fragment:
@@ -154,10 +159,17 @@ def register(data, ip):
         cid = "rcc_" + secrets.token_urlsafe(18)
         name = _clean_name(data.get("client_name"))
         cl[cid] = {"name": name, "redirect_uris": [str(u) for u in uris], "created": now, "last_used": 0}
+        method, extra = data.get("token_endpoint_auth_method"), {}
+        if method in SECRET_METHODS:              # web apps with a server side (Gemini) keep a secret
+            secret = secrets.token_urlsafe(32)
+            cl[cid]["secret_sha"] = _sha(secret)
+            extra = {"client_secret": secret, "client_secret_expires_at": 0}
+        else:
+            method = "none"
         _save()
-    return {"client_id": cid, "client_id_issued_at": int(now), "client_name": name,
+    return {**extra, "client_id": cid, "client_id_issued_at": int(now), "client_name": name,
             "redirect_uris": cl[cid]["redirect_uris"], "grant_types": ["authorization_code", "refresh_token"],
-            "response_types": ["code"], "token_endpoint_auth_method": "none", "scope": SCOPE}, 201
+            "response_types": ["code"], "token_endpoint_auth_method": method, "scope": SCOPE}, 201
 
 
 def client(cid):
@@ -174,7 +186,7 @@ def server_metadata(base):
     return {"issuer": base, "authorization_endpoint": base + "/oauth/authorize", "token_endpoint": base + "/oauth/token",
             "registration_endpoint": base + "/oauth/register", "response_types_supported": ["code"],
             "grant_types_supported": ["authorization_code", "refresh_token"],
-            "code_challenge_methods_supported": ["S256"], "token_endpoint_auth_methods_supported": ["none"],
+            "code_challenge_methods_supported": ["S256"], "token_endpoint_auth_methods_supported": ["none", *SECRET_METHODS],
             "scopes_supported": [SCOPE], "authorization_response_iss_parameter_supported": True,
             "service_documentation": "https://github.com/Salehin-07/rconsole-ark/blob/main/docs/mcp.md"}
 
@@ -203,7 +215,9 @@ def validate_request(params):
         redirect = cl["redirect_uris"][0]
     if redirect not in cl["redirect_uris"]:
         return None, "The return address does not match what this app registered.", None
-    clean = {"client": cl, "client_id": cid, "redirect_uri": redirect, "state": params.get("state", "")[:500],
+    if len(params.get("state", "")) > MAX_STATE:
+        return None, "The app sent a state value that is too long.", None
+    clean = {"client": cl, "client_id": cid, "redirect_uri": redirect, "state": params.get("state", ""),
              "challenge": params.get("code_challenge", ""), "resource": params.get("resource", "")[:300]}
     if params.get("response_type") != "code":
         return clean, None, ("unsupported_response_type", "response_type must be code")
@@ -234,6 +248,8 @@ def _who(uri):
     host = (u.hostname or "").lower()
     if u.scheme == "https" and host in _TRUSTED_HOSTS:
         return _TRUSTED_HOSTS[host], True
+    if u.scheme == "https" and host in _GEMINI_HOSTS:
+        return f"Gemini ({host})", False
     return (u.netloc or u.scheme + "://"), False
 
 
@@ -378,6 +394,10 @@ def token(form, ip):
         return _oerr("slow_down", f"too many failed requests; try again in {wait}s", 429)
     gt = form.get("grant_type", "")
     log.info("oauth token grant=%s client=%s ip=%s", gt, str(form.get("client_id", ""))[:40], ip)
+    cl = client(form.get("client_id", ""))
+    if cl and cl.get("secret_sha") and not hmac.compare_digest(cl["secret_sha"], _sha(form.get("client_secret", ""))):
+        _token_throttle.failure(key)
+        return _oerr("invalid_client", "wrong or missing client secret", 401)
     if gt == "authorization_code":
         res = _from_code(form)
     elif gt == "refresh_token":
@@ -390,6 +410,10 @@ def token(form, ip):
         _token_throttle.failure(key)
         return rec
     _token_throttle.success(key)
+    if cl:
+        with _lock:
+            cl["last_used"] = time.time()         # a client that keeps refreshing is not forgotten
+            _save()
     access, refresh, ttl = got
     return {"access_token": access, "token_type": "Bearer", "expires_in": ttl, "refresh_token": refresh,
             "scope": SCOPE}, 200
@@ -490,10 +514,10 @@ def register_routes(app):
             return cors(Response("", 204))
         data = request.form if request.form else (request.get_json(silent=True) or {})
         data = dict(data)
-        if not data.get("client_id") and (request.authorization and request.authorization.username):
-            data["client_id"] = request.authorization.username      # client_secret_basic: the secret is not needed (PKCE)
-        if not isinstance(data, dict) and not hasattr(data, "get"):
-            data = {}
+        basic = request.authorization
+        if basic and basic.type == "basic" and basic.username:      # client_secret_basic (RFC 6749 2.3.1)
+            data.setdefault("client_id", unquote(basic.username))
+            data.setdefault("client_secret", unquote(basic.password or ""))
         body, status = token({k: str(v) for k, v in data.items()}, request.remote_addr or "")
         resp = jsonify(body)
         resp.status_code = status
