@@ -173,6 +173,14 @@ class GeminiTests(OAuthBase):
         res, status = o.token({**form, "client_secret": body["client_secret"]}, "1.2.3.4")
         self.assertEqual(res["error"], "invalid_grant")
 
+    def test_a_newer_protocol_version_can_initialize(self):
+        _, tok = self.connect()
+        auth = {"Authorization": "Bearer " + tok["access_token"], "MCP-Protocol-Version": "2099-01-01"}
+        hello = {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2099-01-01"}}
+        r = self.c.post("/mcp", json=hello, headers=auth)
+        self.assertEqual(r.get_json()["result"]["protocolVersion"], "2025-06-18")
+        self.assertEqual(self.c.post("/mcp", json={**hello, "method": "ping"}, headers=auth).status_code, 400)
+
     def test_full_flow_with_a_long_state(self):
         body, state = self.reg(), "s" * 2000
         verifier, challenge = pkce()

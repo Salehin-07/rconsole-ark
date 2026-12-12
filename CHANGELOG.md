@@ -12,6 +12,8 @@ All notable changes. The format follows [Keep a Changelog](https://keepachangelo
   it is checked at the token step. Public clients such as Claude work as before.
 - A long `state` value is no longer cut to 500 characters, which would have broken the way back to the app. Longer
   redirect addresses (up to 1000 characters) are accepted.
+- `/mcp` accepts protocol version `2025-11-25`, no longer refuses `initialize` over its version header, and logs why
+  it refuses a request (sign-in token refusals are logged too).
 
 ### Added
 - The approval page names Gemini when the connection returns to Google, and still asks you to approve only a

@@ -397,6 +397,7 @@ def token(form, ip):
     cl = client(form.get("client_id", ""))
     if cl and cl.get("secret_sha") and not hmac.compare_digest(cl["secret_sha"], _sha(form.get("client_secret", ""))):
         _token_throttle.failure(key)
+        log.warning("oauth token refused: wrong or missing client secret")
         return _oerr("invalid_client", "wrong or missing client secret", 401)
     if gt == "authorization_code":
         res = _from_code(form)
@@ -408,6 +409,7 @@ def token(form, ip):
     got, rec = res
     if not got:
         _token_throttle.failure(key)
+        log.warning("oauth token refused: %s", rec[0].get("error_description"))
         return rec
     _token_throttle.success(key)
     if cl:

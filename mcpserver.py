@@ -28,6 +28,7 @@ import hashlib
 import hmac
 import ipaddress
 import json
+import logging
 import os
 import re
 import secrets
@@ -39,7 +40,8 @@ import auth
 import config
 from version import __version__
 
-PROTOCOLS = ("2025-06-18", "2025-03-26", "2024-11-05")
+log = logging.getLogger("mcpserver")
+PROTOCOLS = ("2025-06-18", "2025-11-25", "2025-03-26", "2024-11-05")
 PRESETS = {
     "read": "Read only: list, read and search files; only read-only commands run.",
     "edit": "Edit files: read-only plus write and edit files; only read-only commands run.",
@@ -1065,13 +1067,18 @@ def register(app):
         if err:
             r = jsonify(error=err)
             r.status_code = 429 if err.startswith("too many") else 401
+            if request.headers.get("Authorization"):
+                log.warning("mcp refused: %s from %s", err, ip)
             challenge = 'Bearer realm="rconsole"'
             if oauth_enabled():                        # tells OAuth clients where to start (RFC 9728)
                 challenge += f', resource_metadata="{request.url_root.rstrip("/")}/.well-known/oauth-protected-resource"'
             r.headers["WWW-Authenticate"] = challenge
             return r
         ver = request.headers.get("MCP-Protocol-Version")
-        if ver and ver not in PROTOCOLS:
+        first = request.get_json(silent=True) if (request.content_length or 0) <= MAX_BODY else None
+        hello = isinstance(first, dict) and first.get("method") == "initialize"   # the version is agreed there
+        if ver and ver not in PROTOCOLS and not hello:
+            log.warning("mcp refused: protocol version %r from %s", ver[:40], ip)
             return jsonify(error="unsupported MCP-Protocol-Version"), 400
         if (request.content_length or 0) > MAX_BODY:
             return jsonify(error="request too large"), 413
