@@ -6,9 +6,11 @@ websockets attach/detach without killing the process; only an explicit kill
 long-running Discord bot survive page refreshes and tab switches, and lets the
 user re-attach to see where they left off.
 """
+import collections
 import json
 import os
 import signal
+import socket
 import sys
 import threading
 import time
@@ -54,6 +56,102 @@ def kill_vm(sid, vm):
     return len(keys)
 
 
+CLIENT_QUEUE_MAX = 1024 * 1024   # unsent characters kept for a slow browser; older output is skipped beyond that
+STALL_MAX = 30.0                 # seconds one send may take before the browser counts as gone
+SKIPPED = "\r\n[rconsole] output skipped: the browser could not keep up\r\n"
+FRAME_MAX = 64 * 1024            # queued output is joined into websocket frames of about this size
+
+
+class _Client:
+    """One attached websocket and its own sender thread.
+
+    ``ws.send`` blocks when the browser stops reading (a phone in the background, a dead network). It must never run
+    in the PTY reader or under a lock: every reload of the page would then hang on that lock too, one server thread
+    each, until none are left.
+    """
+
+    def __init__(self, ws):
+        self.ws = ws
+        self._queue = collections.deque()
+        self._size = 0
+        self._cond = threading.Condition()
+        self._closing = False       # send what is queued, then stop
+        self.dead = False
+        self._sending_since = None
+        threading.Thread(target=self._run, name="term-send", daemon=True).start()
+
+    def put(self, data):
+        with self._cond:
+            if self.dead or self._closing:
+                return
+            if self._size + len(data) > CLIENT_QUEUE_MAX and self._queue:
+                # A flood (cat of a big file): keep the newest half, never lose a control message.
+                keep, size = [], 0
+                for item in reversed(self._queue):
+                    if item.startswith("\x01") or size + len(item) <= CLIENT_QUEUE_MAX // 2:
+                        keep.append(item)
+                        size += len(item)
+                self._queue = collections.deque([SKIPPED, *reversed(keep)])
+                self._size = size + len(SKIPPED)
+            self._queue.append(data)
+            self._size += len(data)
+            self._cond.notify()
+        self.check()
+
+    def check(self):
+        """Drop a browser whose current send has been stuck too long."""
+        since = self._sending_since
+        if since is not None and time.monotonic() - since > STALL_MAX:
+            self.drop()
+
+    def close(self):
+        with self._cond:
+            self._closing = True
+            self._cond.notify()
+
+    def drop(self):
+        """Give up on this browser. Shutting the socket down also frees a send that is blocked on it."""
+        with self._cond:
+            self.dead = True
+            self._queue.clear()
+            self._size = 0
+            self._cond.notify()
+        try:
+            self.ws.sock.shutdown(socket.SHUT_RDWR)
+        except Exception:
+            pass
+
+    def _next(self):
+        with self._cond:
+            while not self._queue:
+                if self.dead or self._closing:
+                    return None
+                self._cond.wait()
+            data = self._queue.popleft()
+            # One frame for a burst of small reads: far less CPU here and less redrawing in the browser.
+            if not data.startswith("\x01"):
+                parts, n = [data], len(data)
+                while self._queue and n < FRAME_MAX and not self._queue[0].startswith("\x01"):
+                    parts.append(self._queue.popleft())
+                    n += len(parts[-1])
+                data = "".join(parts)
+            self._size -= len(data)
+            return data
+
+    def _run(self):
+        while True:
+            data = self._next()
+            if data is None:
+                return
+            self._sending_since = time.monotonic()
+            try:
+                self.ws.send(data)
+            except Exception:
+                self.drop()
+                return
+            self._sending_since = None
+
+
 class TermSession:
     def __init__(self, sid, tab_id, cmd, cwd, cols=80, rows=24):
         self.sid = sid
@@ -63,11 +161,13 @@ class TermSession:
         self.cols = cols
         self.rows = rows
         self.buffer = ""
-        self.clients = []
+        self.clients = {}           # websocket -> _Client
         self.lock = threading.Lock()
         self.stop = threading.Event()
         self.alive = True
         self.exited = False
+        self._fd_lock = threading.Lock()
+        self._eof = threading.Event()
         self.vm = ""                # the VM this terminal runs in ("" = the host)
         self.last_cwd = None        # host shells: the directory the shell was last seen in
         self._spawn()
@@ -151,32 +251,40 @@ class TermSession:
 
     def _reader_posix(self):
         fcntl, select, signal, termios, struct = self._posix
-        while not self.stop.is_set():
-            try:
-                r, _, _ = select.select([self.master_fd], [], [], 0.1)
-            except (OSError, ValueError):
-                break
-            if not r:
-                if self.proc.poll() is not None:
-                    try:
-                        tail = os.read(self.master_fd, 65536)
-                    except OSError:
-                        tail = b""
-                    if tail:
-                        s = tail.decode("utf-8", "replace")
-                        self._append(s)
-                        self._broadcast(s)
+        fd = self.master_fd
+        try:
+            while not self.stop.is_set():
+                try:
+                    r, _, _ = select.select([fd], [], [], 0.5)
+                except (OSError, ValueError):
                     break
-                continue
-            try:
-                data = os.read(self.master_fd, 65536)
-            except OSError:
-                break
-            if not data:
-                break
-            s = data.decode("utf-8", "replace")
-            self._append(s)
-            self._broadcast(s)
+                if not r:
+                    if self.proc.poll() is not None:
+                        break
+                    continue
+                try:
+                    data = os.read(fd, 65536)
+                except BlockingIOError:
+                    continue
+                except OSError:
+                    break
+                if not data:
+                    break
+                s = data.decode("utf-8", "replace")
+                self._append(s)
+                self._broadcast(s)
+        finally:
+            self._close_fd()        # only the reader closes it, so the number cannot be reused while it is selected
+            self._eof.set()
+
+    def _close_fd(self):
+        with self._fd_lock:
+            fd, self.master_fd = self.master_fd, None
+            if fd is not None:
+                try:
+                    os.close(fd)
+                except OSError:
+                    pass
 
     # ------------------------------------------------------------ cwd tracking
     def _sample_cwd(self):
@@ -209,14 +317,15 @@ class TermSession:
                 time.sleep(0.2)
         else:
             try:
-                import subprocess
                 while True:
                     self._sample_cwd()
-                    try:
-                        rc = self.proc.wait(timeout=0.5)
+                    rc = self.proc.poll()
+                    if rc is not None:
                         break
-                    except subprocess.TimeoutExpired:
-                        continue
+                    if self._eof.wait(1.0):
+                        time.sleep(0.05)
+                # Let the reader hand over the last output before the "session ended" line.
+                self._eof.wait(1.0)
             except Exception:
                 pass
         self.stop.set()
@@ -266,11 +375,6 @@ class TermSession:
         try:
             if sys.platform == "win32":
                 self.pty.cancel_io()
-            else:
-                try:
-                    os.close(self.master_fd)
-                except OSError:
-                    pass
         except Exception:
             pass
 
@@ -284,31 +388,31 @@ class TermSession:
 
     def _broadcast(self, data):
         with self.lock:
-            for ws in list(self.clients):
-                try:
-                    ws.send(data)
-                except Exception:
-                    try:
-                        self.clients.remove(ws)
-                    except Exception:
-                        pass
+            for ws, client in list(self.clients.items()):
+                client.put(data)
+                if client.dead:
+                    self.clients.pop(ws, None)
 
     def attach(self, ws):
         with self.lock:
+            client = self.clients.get(ws)
+            if client is None:
+                client = self.clients[ws] = _Client(ws)
             if self.buffer:
-                try:
-                    # Replay only the tail: the full buffer (up to BUFFER_MAX)
-                    # is pointlessly heavy on every tab switch / refresh.
-                    ws.send(self.buffer[-REPLAY_MAX:])
-                except Exception:
-                    pass
-            if ws not in self.clients:
-                self.clients.append(ws)
+                # Replay only the tail: the full buffer (up to BUFFER_MAX)
+                # is pointlessly heavy on every tab switch / refresh.
+                client.put(self.buffer[-REPLAY_MAX:])
+
+    def check(self, ws):
+        client = self.clients.get(ws)
+        if client is not None:
+            client.check()
 
     def detach(self, ws):
         with self.lock:
-            if ws in self.clients:
-                self.clients.remove(ws)
+            client = self.clients.pop(ws, None)
+        if client is not None:
+            client.close()
         # Intentionally does NOT kill the process: a disconnect (refresh / tab
         # switch) must preserve the session so the user can return to it.
 
@@ -317,9 +421,25 @@ class TermSession:
             if sys.platform == "win32":
                 self.pty.write(data)
             else:
-                os.write(self.master_fd, data.encode("utf-8", "replace"))
+                self._write_fd(data.encode("utf-8", "replace"))
         except Exception:
             pass
+
+    def _write_fd(self, data):
+        """Write all of ``data`` without ever blocking on a program that is not reading its input."""
+        deadline = time.time() + 2.0
+        view = memoryview(data)
+        while view and time.time() < deadline:
+            with self._fd_lock:
+                if self.master_fd is None:
+                    return
+                os.set_blocking(self.master_fd, False)
+                try:
+                    view = view[os.write(self.master_fd, view):]
+                    continue
+                except BlockingIOError:
+                    pass
+            time.sleep(0.01)
 
     def resize(self, cols, rows):
         try:
@@ -339,7 +459,9 @@ class TermSession:
             else:
                 fcntl, select, signal, termios, struct = self._posix
                 winsize = struct.pack("HHHH", int(rows), int(cols), 0, 0)
-                fcntl.ioctl(self.master_fd, termios.TIOCSWINSZ, winsize)
+                with self._fd_lock:
+                    if self.master_fd is not None:
+                        fcntl.ioctl(self.master_fd, termios.TIOCSWINSZ, winsize)
         except Exception:
             pass
 
@@ -368,10 +490,6 @@ class TermSession:
                 try:
                     os.killpg(os.getpgid(self.proc.pid), signal.SIGKILL)
                 except Exception:
-                    pass
-                try:
-                    os.close(self.master_fd)
-                except OSError:
                     pass
         except Exception:
             pass

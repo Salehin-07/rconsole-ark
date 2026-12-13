@@ -89,6 +89,9 @@ SESSION_TIMEOUT = 30 * 24 * 3600  # seconds of inactivity before forced re-login
 MAX_EDIT_BYTES = 5 * 1024 * 1024  # largest file the browser editor will open
 MAX_DIR_ENTRIES = 5000
 HOSTS = state.ACTIVE_HOSTS
+# A phone that drops off the network never closes its websocket: without pings its thread is held for ever, and
+# after enough reloads there is none left.
+app.config.setdefault("SOCK_SERVER_OPTIONS", {"ping_interval": 25})
 sock = Sock(app)
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
 

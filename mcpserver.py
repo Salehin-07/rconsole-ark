@@ -59,6 +59,8 @@ MAX_PENDING = 10                               # waiting approvals per token
 APPROVAL_TTL = 600                             # an approval (or a pending request) is good for 10 minutes
 DENY_TTL = 120                                 # after "deny", the same call is refused at once for this long
 CONCURRENCY = 4                                # simultaneous tool calls per token
+RUNNING_MAX = 2                                # commands running at once, over all tokens
+RUNNING_WAIT = 20                              # seconds a command waits for a free place
 BASH_TIMEOUT = 60                              # default seconds for a command; most MCP clients give up around 60
 BASH_TIMEOUT_MAX = 600
 
@@ -84,6 +86,7 @@ _pending = {}                                  # approval id -> item
 _approved = {}                                 # (token id, fingerprint) -> expires
 _denied = {}                                   # (token id, fingerprint) -> expires
 _plock = threading.Lock()
+_running = threading.BoundedSemaphore(RUNNING_MAX)
 
 
 # ------------------------------------------------------------------------------------------ tokens
@@ -981,13 +984,21 @@ def call_tool(rec, name, args, ip, req_key=None):
     cancel = threading.Event()
     if req_key is not None:
         _inflight[(rec["id"], req_key)] = cancel
+    heavy = name in ("bash", "grep", "glob", "rconsole")
+    held = False
     try:
-        res = _execute(rec, name, args, cancel)
+        held = heavy and _running.acquire(timeout=RUNNING_WAIT)
+        if heavy and not held:
+            res = {"ok": False, "content": "Error: the server is busy with other commands. Nothing ran; retry shortly."}
+        else:
+            res = _execute(rec, name, args, cancel)
     except Exception as e:                             # noqa: BLE001 - never leak a traceback to the client
         import logging
         logging.getLogger("rconsole.mcp").exception("tool %s failed", name)
         res = {"ok": False, "content": f"Error: the tool failed unexpectedly ({type(e).__name__})."}
     finally:
+        if held:
+            _running.release()
         with _lock:
             _busy[rec["id"]] -= 1
         if req_key is not None:

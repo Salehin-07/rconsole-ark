@@ -531,6 +531,21 @@ def t_grep(ctx, a):
 
 
 # -------------------------------------------------------------------------------------------- bash
+OUTPUT_MAX = 20_000_000          # characters a foreground command may print before it is stopped
+
+
+def _deprioritize(pid):
+    """An agent's command must not starve the server, and if memory runs out it should be the one to die."""
+    try:
+        os.setpriority(os.PRIO_PROCESS, pid, 10)
+    except (OSError, AttributeError):
+        pass
+    try:
+        with open(f"/proc/{pid}/oom_score_adj", "w") as f:
+            f.write("500")
+    except OSError:
+        pass
+
 _SAFE_CMDS = {"ls", "cat", "head", "tail", "wc", "pwd", "echo", "grep", "egrep", "fgrep", "rg", "sort", "uniq", "cut",
               "tr", "diff", "stat", "file", "du", "df", "date", "whoami", "uname", "tree", "which", "type", "basename",
               "dirname", "realpath", "id", "hostname", "nproc", "free", "uptime", "ps", "true", "false", "test", "[",
@@ -624,8 +639,10 @@ def _spawn(ctx, cmd, out):
     env["NO_COLOR"] = "1"
     env.pop("FORCE_COLOR", None)
     env.pop("CLICOLOR", None)
-    return subprocess.Popen(sp.argv, cwd=sp.cwd, env=env, stdin=subprocess.DEVNULL, stdout=out,
-                            stderr=subprocess.STDOUT, start_new_session=True), sp
+    proc = subprocess.Popen(sp.argv, cwd=sp.cwd, env=env, stdin=subprocess.DEVNULL, stdout=out,
+                            stderr=subprocess.STDOUT, start_new_session=True)
+    _deprioritize(proc.pid)          # its children inherit both settings
+    return proc, sp
 
 
 def t_bash(ctx, a):
@@ -654,7 +671,7 @@ def t_bash(ctx, a):
     HEAD, TAIL = 6000, 16000
     st = {"pending": "", "buf": b"", "total": 0, "head": "", "tail": ""}
     last_emit, start = 0.0, time.time()
-    timed_out = cancelled = False
+    timed_out = cancelled = flooded = False
 
     def consume(raw):
         """Decode bytes (keeping a split multi-byte character for next time) and file them head/tail."""
@@ -667,7 +684,7 @@ def t_bash(ctx, a):
             else:
                 text, st["buf"] = buf.decode("utf-8", "replace"), b""
         st["total"] += len(text)
-        st["pending"] += text
+        st["pending"] = (st["pending"] + text)[-8000:]
         if len(st["head"]) < HEAD:                       # the first HEAD characters, then a rolling window of the end
             take = HEAD - len(st["head"])
             st["head"], text = st["head"] + text[:take], text[take:]
@@ -693,7 +710,7 @@ def t_bash(ctx, a):
             _kill_group(proc)
         r, _w, _x = select.select([fd], [], [], 0.15)
         if r:
-            while True:                                  # take everything that is ready
+            for _ in range(16):                          # what is ready, but never so long that the limits wait
                 chunk = read_some()
                 if chunk is None:
                     break
@@ -703,18 +720,21 @@ def t_bash(ctx, a):
                 consume(chunk)
         now = time.time()
         if st["pending"] and now - last_emit > 0.2:
-            vis = strip_ansi(st["pending"])
+            vis = strip_ansi(st["pending"][-8000:])
             st["pending"], last_emit = "", now
             if "__RCPWD_" not in vis:
                 ctx.emit({"t": "tool_out", "id": ctx.call_id, "d": vis[-4000:]})
-        if not r and proc.poll() is not None:
-            while True:                                  # whatever it wrote between our select and its exit
+        if not flooded and st["total"] > OUTPUT_MAX:
+            flooded = True
+            _kill_group(proc)
+        if proc.poll() is not None:
+            for _ in range(64):                          # whatever it wrote between our select and its exit
                 chunk = read_some()
                 if not chunk:
                     break
                 consume(chunk)
             eof = True                                   # the shell is gone; a daemon holding the pipe must not hang us
-        if (cancelled or timed_out) and time.time() - start > tmo + 8 and proc.poll() is None:
+        if (cancelled or timed_out or flooded) and time.time() - start > tmo + 8 and proc.poll() is None:
             break
     total = st["total"]
     gap = total - len(st["head"]) - len(st["tail"])
@@ -754,6 +774,9 @@ def t_bash(ctx, a):
         return {"ok": False, "content": clip(out, RESULT_CAP) + f"\n[killed after {tmo}s. For servers and watchers use "
                 f"background=true; for slow jobs raise timeout (max 900)]", "ui": dict(ui, error="timeout")}
     body = (out or "(no output)") + note
+    if flooded:
+        return {"ok": False, "content": clip(body, RESULT_CAP) + f"\n[stopped: more than {OUTPUT_MAX // 1_000_000} MB "
+                "of output. Narrow the command, or redirect it to a file]", "ui": dict(ui, error="too much output")}
     if rc:
         return {"ok": False, "content": clip(body, RESULT_CAP) + f"\n[exit code {rc}]", "ui": dict(ui, error=f"exit {rc}")}
     return {"ok": True, "content": clip(body, RESULT_CAP), "ui": ui}

@@ -3,6 +3,27 @@
 All notable changes. The format follows [Keep a Changelog](https://keepachangelog.com/); versions follow
 [Semantic Versioning](https://semver.org/).
 
+## 1.7.3 — 2026-12-13
+
+### Added
+- A 20 MB output limit for foreground commands run by an AI agent.
+- A terminal that floods faster than the browser can read now skips old output and says so.
+
+### Fixed
+- **Freezes that only a redeploy cleared.** Terminal output was sent to the browser while holding the terminal's lock. A
+  browser that stopped reading (phone in the background, lost network) blocked it, and every reload then hung one more
+  server thread. Each browser now has its own sender and is dropped if one send is stuck for 30 s.
+- Websockets are pinged, so a browser that vanished no longer keeps its thread for ever.
+- A command from an AI agent that printed without end (`yes`, a noisy server) ignored its time limit and used CPU and
+  memory until the server stalled. It is now stopped after 20 MB of output or at its time limit.
+- A terminal's file descriptor could be closed twice, which can close an unrelated connection.
+- A background job printing a very long line or invalid UTF-8 no longer grows memory without limit or hangs.
+
+### Changed
+- Agent and MCP commands run at low CPU priority and are the first to be killed if memory runs out.
+- At most two MCP commands run at once; others wait up to 20 s.
+- Open terminals use much less idle CPU.
+
 ## 1.7.2 — 2026-12-12
 
 ### Fixed

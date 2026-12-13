@@ -61,11 +61,12 @@ def attach(ws, sid, tab_id, cmd, cwd, cols=80, rows=24):
     try:
         while True:
             try:
-                msg = ws.receive(timeout=0.3)
+                msg = ws.receive(timeout=5)
             except Exception:
                 # ConnectionClosed (client gone / refresh) -> keep the session.
                 break
             if msg is None:
+                session.check(ws)          # also notices a stuck browser while the program is quiet
                 continue
             try:
                 obj = json.loads(msg)

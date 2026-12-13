@@ -39,6 +39,7 @@ class Job:
             stderr=subprocess.STDOUT,
             text=True,
             bufsize=1,
+            errors="replace",
             shell=False,
         )
         # On POSIX, give the job its own session/process group so we can kill
@@ -72,7 +73,7 @@ class Job:
 
     def _reader(self):
         try:
-            for line in self.proc.stdout:
+            for line in iter(lambda: self.proc.stdout.readline(65536), ""):
                 self._append(line)
         except Exception:
             pass
