@@ -982,6 +982,9 @@ def _register_setting_hooks():
     for env in ("RCONSOLE_STORAGE", "RCONSOLE_STORAGE_ENCRYPT", "RCONSOLE_STORAGE_BRANCH",
                 "RCONSOLE_BACKUP_URL", "RCONSOLE_BACKUP_TOKEN", "RCONSOLE_BACKUP_PASSPHRASE"):
         settings.register_hook(env, gitstore.settings_changed)
+    for env in (s.env for s in settings.SETTINGS if s.group == "remote"):
+        settings.register_hook(env, gitstore.settings_changed)
+        settings.register_hook(env, lambda v: backup.start_background())
 
 
 _register_setting_hooks()

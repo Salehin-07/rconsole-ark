@@ -312,3 +312,6 @@ input.tokenbox { width: 100%; box-sizing: border-box; min-height: var(--ctl); ma
 .pend { padding: var(--sp-3) 0; border-top: 1px solid var(--line); } .pend:first-of-type { border-top: 0; }
 .row-actions { display: flex; gap: var(--sp-2); flex-wrap: wrap; }
 .snips { display: flex; flex-direction: column; gap: var(--sp-2); }
+
+/* pasted rclone config */
+.field textarea{width:100%;box-sizing:border-box;padding:10px 12px;border:1px solid rgba(128,128,128,.35);border-radius:10px;background:transparent;color:inherit;font-size:13px;resize:vertical}

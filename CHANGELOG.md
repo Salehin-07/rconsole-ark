@@ -3,6 +3,18 @@
 All notable changes. The format follows [Keep a Changelog](https://keepachangelog.com/); versions follow
 [Semantic Versioning](https://semver.org/).
 
+## 1.8.0 — 2026-12-22
+
+### Added
+- Files and backups can go to S3-compatible storage (AWS, Cloudflare R2, Backblaze B2, Wasabi, MinIO, DigitalOcean
+  Spaces, Google Cloud Storage), WebDAV, a folder, or any rclone remote (Google Drive, OneDrive, Dropbox, Box, Mega,
+  pCloud, Azure Blob, SFTP, FTP and more). Files are split and encrypted the same way as with the GitHub repo.
+- `RCONSOLE_STORAGE` accepts `s3`, `webdav`, `rclone` and `folder`; `RCONSOLE_BACKUP_TO` picks where backups go.
+- Dashboard: **Other storage services** on the Repo storage page, with a connection test; `storage test <service>`.
+
+### Fixed
+- The word "null" no longer appears in dashboard dialogs and pages.
+
 ## 1.7.3 — 2026-12-13
 
 ### Added

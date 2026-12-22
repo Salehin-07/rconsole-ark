@@ -125,7 +125,7 @@ history
 Prints your username.
 
 ### `version`
-Prints the rconsole version, e.g. `rconsole 1.7.3` (also in the first line of `help` and at `/healthz`).
+Prints the rconsole version, e.g. `rconsole 1.8.0` (also in the first line of `help` and at `/healthz`).
 `rconsole version` prints more (where it is installed, the last update).
 
 ### `cd`
@@ -580,7 +580,8 @@ storage get <path>...      # bring placeholder files (or whole folders) back to 
 storage pin <path>...      # keep files on this disk for good;  storage unpin <path>  undoes it
 sudo storage sync          # upload changes right now
 sudo storage gc            # remove pieces no file uses (left by stopped uploads); --now skips the 6 h wait
-sudo storage mode github   # or: host  (files back on this disk)
+sudo storage mode github   # or: host, s3, webdav, rclone, folder
+sudo storage test s3       # check a storage service (s3, webdav, rclone, folder)
 sudo storage encrypt on    # or: off  [--rewrite converts the files already stored]
 ```
 Stored: the workspace (the host shell's home) and each system's `/home`, `/srv` and `/data`. `/root`, `/etc`, `/proc`,

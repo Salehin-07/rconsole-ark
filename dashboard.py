@@ -23,6 +23,7 @@ import time
 
 import auth
 import config
+import objstore
 import exposure
 import jobs
 import pidns
@@ -852,7 +853,9 @@ def _repo_view():
                      "passphrase_set": bool(config.BACKUP_PASSPHRASE), "branch": config.STORAGE_BRANCH,
                      "backup_branch": config.BACKUP_BRANCH},
             "backup": backup.status() if hasattr(backup, "status") else {},
-            "settings": {k: snap[k] for k in snap if k.startswith("RCONSOLE_STORAGE")},
+            "settings": {k: snap[k] for k in snap if k.startswith(("RCONSOLE_STORAGE", "RCONSOLE_BACKUP_TO", "RCONSOLE_S3_",
+                                                                  "RCONSOLE_WEBDAV_", "RCONSOLE_RCLONE_",
+                                                                  "RCONSOLE_STORE_"))},
             "restart_needed": settings.pending_restart()}
 
 
@@ -1009,17 +1012,32 @@ def _perform_settings(actor, action, data):
         return ok, msg, "repo"
     if action == "repo.mode":
         mode = str(data.get("mode") or "")
-        if mode not in ("host", "github"):
-            return False, "mode must be host or github", "repo"
+        if mode not in config.STORAGE_CHOICES:
+            return False, "unknown storage mode", "repo"
         ok, msg, _r = settings.set_values({"RCONSOLE_STORAGE": mode}, actor)
         if not ok:
             return False, msg, "repo"
         probs = gitstore.problems()
-        if mode == "github" and probs:
+        if mode != "host" and probs:
             return True, "saved, but files stay on the host for now: " + "; ".join(probs), "repo"
         if mode == "github":
             return True, "files now live in the repo (the first upload runs in the background)", "repo"
+        if mode != "host":
+            return True, f"files now live in {objstore.LABELS[mode]} (the first upload runs in the background)", "repo"
         return True, "files live on the host again; bringing any placeholders back to this disk", "repo"
+    if action == "repo.remote":
+        values = data.get("values")
+        allowed = {s.env for s in settings.SETTINGS if s.group == "remote"}
+        if not isinstance(values, dict) or not values or set(values) - allowed:
+            return False, "nothing to change", "repo"
+        ok, msg, _r = settings.set_values(values, actor)
+        return ok, msg, "repo"
+    if action == "repo.remote_test":
+        kind = str(data.get("provider") or "")
+        if kind not in config.REMOTE_PROVIDERS:
+            return False, "unknown service", "repo"
+        ok, msg = objstore.selftest(kind)
+        return ok, msg, "repo"
     if action == "repo.encrypt":
         on = bool(data.get("on"))
         ok, msg, _r = settings.set_values({"RCONSOLE_STORAGE_ENCRYPT": "1" if on else "0"}, actor)

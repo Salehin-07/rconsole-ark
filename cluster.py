@@ -1570,8 +1570,8 @@ def status():
                         "but put it behind HTTPS if you can")
     if len(roster()) == 2:
         warn.append("two nodes cannot elect a head by majority: if the head dies, run `cluster promote` on the other")
-    if config.STORAGE == "github":
-        warn.append("file sync between nodes is paused while repo storage (RCONSOLE_STORAGE=github) is on")
+    if config.STORAGE != "host":
+        warn.append("file sync between nodes is paused while repo storage is on")
     fs = {}
     try:
         import clusterfs

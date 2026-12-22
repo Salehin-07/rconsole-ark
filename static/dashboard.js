@@ -38,6 +38,8 @@
     }
     return el;
   }
+  // The DOM's own append()/replaceChildren() print null as the word "null": drop empty entries first.
+  const present = (...nodes) => nodes.flat().filter((n) => n != null && n !== false);
   const NA = "n/a";
   const bytes = (n) => {
     if (n == null) return NA;
@@ -109,9 +111,9 @@
                                          "aria-label": field.label || title, onkeydown: (e) => { if (e.key === "Enter") { e.preventDefault(); main_.click(); } } }) : null;
       const btns = actions.map((a) => h("button", { type: "button", class: "b " + (a.cls || ""), onclick: () => close(a.value === "$input" ? input.value : a.value) }, a.label));
       const main_ = btns[btns.length - 1];
-      box.append(h("div", { class: "d-ico" }, icon(ico)), h("h3", { id: "dlg-title" }, title),
+      box.append(...present(h("div", { class: "d-ico" }, icon(ico)), h("h3", { id: "dlg-title" }, title),
                  body ? h("div", { class: "d-body" }, body) : null, typeof content === "function" ? content(close) : content,
-                 input ? h("div", { class: "d-field" }, input) : null, h("div", { class: "d-actions" }, btns));
+                 input ? h("div", { class: "d-field" }, input) : null, h("div", { class: "d-actions" }, btns)));
       bg.append(box);
       bg.addEventListener("mousedown", (e) => { if (e.target === bg) close(null); });
       bg.addEventListener("keydown", (e) => {
@@ -549,7 +551,7 @@
       if (busyNow) { tone = "ok"; title = ({ scanning: "Checking for changes…", uploading: "Saving your files to the repo…", restoring: "Restoring your files…", hydrating: "Bringing files back to this disk…", "re-encoding": "Re-encrypting your files…" })[st.state] || "Working…"; text = st.message || ""; }
       else if (st.blocked) { tone = "bad"; ico = "alert"; title = "Syncing is paused"; text = st.blocked; }
       else if (st.wanted && st.problems.length) { tone = "warn"; ico = "alert"; title = "Almost there: finish the setup"; text = st.problems.join(". ") + ". Until then your files stay on this host."; }
-      else if (st.active) { title = "Your files live in your GitHub repo"; text = `${st.files} file${st.files === 1 ? "" : "s"} · ${bytes(st.bytes)} saved · last synced ${st.last_time ? ago(st.last_time) : "never"}`; }
+      else if (st.active) { title = st.provider === "github" ? "Your files live in your GitHub repo" : `Your files live in ${st.target}`; text = `${st.files} file${st.files === 1 ? "" : "s"} · ${bytes(st.bytes)} saved · last synced ${st.last_time ? ago(st.last_time) : "never"}`; }
       else { tone = "off"; ico = "server"; title = "Your files live on this host"; text = "They are lost if the host wipes its disk. Connect a repository below to keep them safe in GitHub."; }
       const hero = h("div", { class: "hero " + tone }, h("div", { class: "h-ico" }, icon(ico, "lg")),
         h("div", { class: "h-txt" }, h("h2", {}, title), text ? h("p", {}, text) : null,
@@ -600,10 +602,18 @@
         const modeNote = h("p", { class: "hint" });
         const apply = h("button", { type: "button", class: "b solid", disabled: true }, "Apply");
         const descs = { host: "Files stay on this machine's disk. If the host wipes its disk they are gone unless you restore a backup.",
-                        github: "Files are saved in your repo and this disk only caches them, so a restart or a new deploy brings everything back." };
+                        github: "Files are saved in your repo and this disk only caches them, so a restart or a new deploy brings everything back.",
+                        s3: "Files are saved in your S3 bucket and this disk only caches them.",
+                        webdav: "Files are saved on your WebDAV server and this disk only caches them.",
+                        rclone: "Files are saved in your rclone remote (Google Drive, OneDrive, Dropbox...) and this disk only caches them.",
+                        folder: "Files are saved in the storage folder (for example a mounted disk)." };
         const seg = h("div", { class: "seg", role: "radiogroup", "aria-label": "Where files live" });
-        const refreshSeg = () => { for (const b of seg.children) b.setAttribute("aria-checked", String(b.dataset.v === mode)); modeNote.textContent = descs[mode]; apply.disabled = mode === st.mode; };
-        for (const [v, label] of [["host", "This host"], ["github", "GitHub repo"]]) seg.append(h("button", { type: "button", role: "radio", "data-v": v, onclick: () => { mode = v; refreshSeg(); } }, label));
+        const which = h("select", { "aria-label": "Other service", style: "margin-top:10px" }, [["s3", "S3 compatible"], ["webdav", "WebDAV"], ["rclone", "rclone (Google Drive and more)"], ["folder", "Folder"]].map(([v, l]) => h("option", { value: v }, l)));
+        const isOther = () => mode !== "host" && mode !== "github";
+        if (isOther()) which.value = mode;
+        which.addEventListener("change", () => { mode = which.value; refreshSeg(); });
+        const refreshSeg = () => { for (const b of seg.children) b.setAttribute("aria-checked", String(b.dataset.v === (isOther() ? "other" : mode))); which.style.display = isOther() ? "" : "none"; modeNote.textContent = descs[mode]; apply.disabled = mode === st.mode; };
+        for (const [v, label] of [["host", "This host"], ["github", "GitHub repo"], ["other", "Other"]]) seg.append(h("button", { type: "button", role: "radio", "data-v": v, onclick: () => { mode = v === "other" ? which.value : v; refreshSeg(); } }, label));
         apply.onclick = async () => {
           if (mode === "host" && st.placeholders && !(await ask({ title: "Move files back to this disk?", body: `${st.placeholders} large file(s) (${bytes(st.placeholder_bytes)}) will be downloaded to this host. Make sure there is enough free disk space.`, ok: "Move them back", danger: false }))) return;
           delete cacheV.repo; act({ action: "repo.mode", mode });
@@ -611,7 +621,50 @@
         refreshSeg();
         const step2 = h("div", { class: "card" }, h("div", { class: "step" }, h("span", { class: "n" }, "2"), h("div", {}, h("h3", {}, "Where your files live"),
             h("p", { class: "sub" }, "Your workspace and each system's /home, /srv and /data. System folders such as /root, /etc and /app always stay on the host."))),
-          seg, modeNote, h("div", { style: "margin-top:14px" }, apply));
+          seg, which, modeNote, h("div", { style: "margin-top:14px" }, apply));
+
+        // other storage services: one form per service, usable for files and for backups
+        const SERVICES = {
+          s3: ["S3 compatible", ["ENDPOINT", "BUCKET", "REGION", "ACCESS_KEY", "SECRET_KEY"].map((x) => "RCONSOLE_S3_" + x),
+               "AWS, Cloudflare R2, Backblaze B2, Wasabi, MinIO, DigitalOcean Spaces, Google Cloud (HMAC keys)."],
+          webdav: ["WebDAV", ["URL", "USER", "PASSWORD"].map((x) => "RCONSOLE_WEBDAV_" + x), "Nextcloud, ownCloud and other WebDAV servers."],
+          rclone: ["rclone (Google Drive and more)", ["RCONSOLE_RCLONE_REMOTE", "RCONSOLE_RCLONE_CONFIG"],
+                   "Google Drive, OneDrive, Dropbox, Box, Mega, pCloud, Azure, SFTP, FTP. Run `rclone config` on your computer, then paste that [name] section here."],
+          folder: ["Folder", ["RCONSOLE_STORE_DIR"], "A folder or mounted disk on this machine."],
+        };
+        const pick = h("select", { "aria-label": "Service" }, Object.entries(SERVICES).map(([k, [label]]) => h("option", { value: k }, label)));
+        pick.value = SERVICES[mode] ? mode : "s3";
+        const form = h("div", {});
+        let inputs = {};
+        const drawForm = () => {
+          const [, envs, hint] = SERVICES[pick.value];
+          inputs = {};
+          form.replaceChildren(h("p", { class: "hint" }, hint), ...envs.map((env) => {
+            const s = S[env] || {};
+            const secret = s.kind === "secret";
+            const el = env === "RCONSOLE_RCLONE_CONFIG"
+              ? h("textarea", { rows: 6, spellcheck: "false", style: "width:100%;font-family:monospace", placeholder: s.set ? "Saved. Paste to replace" : "[gdrive]\ntype = drive\ntoken = {...}" })
+              : h("input", { type: secret ? "password" : "text", autocomplete: secret ? "new-password" : "off", spellcheck: "false", autocapitalize: "none", placeholder: secret && s.set ? "Saved. Type to replace" : (s.placeholder || "") });
+            if (!secret) el.value = s.value || "";
+            inputs[env] = [el, secret];
+            return h("div", { class: "field" }, h("div", { class: "field-top" }, h("label", {}, s.label || env)), el);
+          }));
+        };
+        pick.addEventListener("change", drawForm);
+        drawForm();
+        const saveRemote = async () => {
+          const values = {};
+          for (const [env, [el, secret]] of Object.entries(inputs)) if (!secret || el.value) values[env] = el.value.trim();
+          delete cacheV.repo; await act({ action: "repo.remote", values });
+        };
+        const backupTo = h("select", { "aria-label": "Back up to" }, [["auto", "Git repo / folder (default)"], ["s3", "S3"], ["webdav", "WebDAV"], ["rclone", "rclone"], ["folder", "Folder"]].map(([v, l]) => h("option", { value: v }, l)));
+        backupTo.value = (S.RCONSOLE_BACKUP_TO && S.RCONSOLE_BACKUP_TO.value) || "auto";
+        backupTo.addEventListener("change", () => { delete cacheV.repo; act({ action: "repo.remote", values: { RCONSOLE_BACKUP_TO: backupTo.value } }); });
+        const remote = h("div", { class: "card" }, h("h3", {}, "Other storage services"),
+          h("div", { class: "field" }, h("div", { class: "field-top" }, h("label", {}, "Service")), pick), form,
+          h("div", { style: "display:flex;gap:10px;flex-wrap:wrap;margin-top:16px" }, h("button", { type: "button", class: "b solid", onclick: saveRemote }, "Save"),
+            h("button", { type: "button", class: "b", onclick: () => act({ action: "repo.remote_test", provider: pick.value }) }, "Test saved settings")),
+          h("div", { class: "field" }, h("div", { class: "field-top" }, h("label", {}, "Backups go to")), backupTo));
 
         // encryption
         let encOn = S.RCONSOLE_STORAGE_ENCRYPT ? S.RCONSOLE_STORAGE_ENCRYPT.value === "1" : true;
@@ -636,7 +689,7 @@
             h("div", { class: "row-act" }, h("div", { class: "grow" }, h("div", { class: "t" }, "Bring every file back to this disk"), h("div", { class: "d" }, "Downloads all big files that are only in the repo. Needs enough free disk space.")),
               h("button", { type: "button", class: "b", onclick: () => act({ action: "repo.hydrate" }, { confirm: { title: "Download every file?", body: "All files that are only in the repo are copied to this host's disk. Make sure there is enough space.", ok: "Download all", danger: false } }) }, "Download all"))),
           h("p", { class: "hint", style: "margin-top:14px" }, "Piece size, cache size and sync timing are under Settings, in Files in your GitHub repo."));
-        cacheV.repo = h("div", { style: "display:flex;flex-direction:column;gap:12px" }, step1, step2, step3, maint);
+        cacheV.repo = h("div", { style: "display:flex;flex-direction:column;gap:12px" }, step1, remote, step2, step3, maint);
       }
       return [statusBlock, cacheV.repo];
     },
@@ -1178,7 +1231,7 @@
       const same = main.children.length === nodes.length && nodes.slice(1).every((n, i) => n === main.children[i + 1]);
       if (same && nodes[0] === main.children[0]) { /* built once (settings): leave the form alone */ }
       else if (same && (tab === "repo")) main.replaceChild(nodes[0], main.children[0]);   // only the status card refreshes
-      else if (keep !== null) { main.replaceChildren(...nodes); window.scrollTo(0, y); }
+      else if (keep !== null) { main.replaceChildren(...present(nodes)); window.scrollTo(0, y); }
       liveEl.textContent = "live"; liveEl.classList.remove("off");
     } catch (e) {
       liveEl.textContent = "offline"; liveEl.classList.add("off");

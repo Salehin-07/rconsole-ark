@@ -95,7 +95,7 @@ class EnvironmentVariableTests(unittest.TestCase):
     def test_secret_list_in_docs_matches_the_code(self):
         doc = read("docs/configuration.md")
         section = doc.split("## Secrets that never reach your commands")[1].split("Other secrets")[0]
-        documented = set(re.findall(r"`(RCONSOLE_[A-Z_]+)`", section))
+        documented = set(re.findall(r"`(RCONSOLE_[A-Z0-9_]+)`", section))
         self.assertEqual(documented, set(config.SECRET_ENV_VARS))
 
     def test_secrets_are_stripped_from_child_environments(self):

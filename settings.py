@@ -188,11 +188,13 @@ SETTINGS = [
     _B("RCONSOLE_RESTORE_DEPS", "backup", "Reinstall dependencies after restore", "RESTORE_DEPS", True),
     # ---- repo storage
     Setting("RCONSOLE_STORAGE", "storage", "Where files live", "choice", attr="STORAGE", default="host",
-            choices=("host", "github"),
-            conv=lambda raw: (str(raw or "").strip().lower() if str(raw or "").strip().lower() in ("host", "github")
+            choices=("host", "github", "s3", "webdav", "rclone", "folder"),
+            conv=lambda raw: (str(raw or "").strip().lower()
+                              if str(raw or "").strip().lower() in config.STORAGE_CHOICES
                               else config.default_storage()),
             help="host: on this machine's disk. github: in the repo above. Left alone it is github as soon as "
-                 "the repo, token and passphrase are set (and host if the repo is not set up)."),
+                 "the repo, token and passphrase are set (and host if the repo is not set up). s3, webdav, rclone and "
+                 "folder use the settings under Other storage services."),
     _B("RCONSOLE_STORAGE_ENCRYPT", "storage", "Encrypt files in the repo", "STORAGE_ENCRYPT", True,
        help="Needs the passphrase. Off stores file names and contents as plain text in the repo."),
     _S("RCONSOLE_STORAGE_BRANCH", "storage", "Storage branch", "STORAGE_BRANCH", "rconsole-storage"),
@@ -203,6 +205,24 @@ SETTINGS = [
     _I("RCONSOLE_STORAGE_STUB_MB", "storage", "Files from this size can be placeholders (MB)", "STORAGE_STUB_MB",
        4, 1, 100000),
     _I("RCONSOLE_STORAGE_INTERVAL", "storage", "Sync every (s)", "STORAGE_INTERVAL", 20, 5, 3600),
+    # ---- other storage services (objstore.py)
+    _C("RCONSOLE_BACKUP_TO", "remote", "Back up to", "BACKUP_TO", "auto", ("auto", "s3", "webdav", "rclone", "folder"),
+       help="auto: the git repo, or the backup folder."),
+    _S("RCONSOLE_S3_ENDPOINT", "remote", "S3 endpoint", "S3_ENDPOINT", help="Empty for AWS.",
+       placeholder="https://<account>.r2.cloudflarestorage.com"),
+    _S("RCONSOLE_S3_BUCKET", "remote", "S3 bucket", "S3_BUCKET"),
+    _S("RCONSOLE_S3_REGION", "remote", "S3 region", "S3_REGION", placeholder="us-east-1, or auto for R2"),
+    _K("RCONSOLE_S3_ACCESS_KEY", "remote", "S3 access key", "S3_ACCESS_KEY"),
+    _K("RCONSOLE_S3_SECRET_KEY", "remote", "S3 secret key", "S3_SECRET_KEY"),
+    _S("RCONSOLE_WEBDAV_URL", "remote", "WebDAV address", "WEBDAV_URL",
+       placeholder="https://cloud.example.com/remote.php/dav/files/me"),
+    _S("RCONSOLE_WEBDAV_USER", "remote", "WebDAV user", "WEBDAV_USER"),
+    _K("RCONSOLE_WEBDAV_PASSWORD", "remote", "WebDAV password", "WEBDAV_PASSWORD"),
+    _S("RCONSOLE_RCLONE_REMOTE", "remote", "rclone remote and folder", "RCLONE_REMOTE", placeholder="gdrive:rconsole"),
+    _K("RCONSOLE_RCLONE_CONFIG", "remote", "rclone config", "RCLONE_CONFIG_TEXT",
+       help="The [name] section from `rclone config` (or base64 of it)."),
+    _S("RCONSOLE_STORE_DIR", "remote", "Storage folder", "STORE_DIR", help="For Where files live = folder."),
+    _S("RCONSOLE_STORE_PREFIX", "remote", "Folder inside the service", "STORE_PREFIX", "rconsole"),
     # ---- mcp
     _B("RCONSOLE_MCP", "mcp", "MCP server (AI agents)", "MCP", False,
        help="Lets Claude Code, Codex, OpenCode and other MCP clients work here with a token you create. "
@@ -231,6 +251,7 @@ for _e, _u in _UNITS.items():
 
 GROUP_TITLES = [
     ("storage", "Files in your GitHub repo", "Piece size, cache and sync timing for repo storage."),
+    ("remote", "Other storage services", "S3, WebDAV, Google Drive and others (rclone), or a folder."),
     ("backup", "Backups and the repo", "The private repository, its token and passphrase, and backup timing."),
     ("server", "Server", "Port, threads, HTTPS and proxy behaviour."),
     ("login", "Accounts and login", "Password rules, account limit and lockout."),
@@ -346,6 +367,16 @@ def validate(s, value):
         if v.lower() not in s.choices:
             return None, f"{s.label}: choose one of {', '.join(s.choices)}"
         return v.lower(), None
+    if s.env == "RCONSOLE_RCLONE_CONFIG":
+        v = v.replace("\r\n", "\n")
+        if len(v) > 16000 or "\x00" in v:
+            return None, f"{s.label}: invalid value"
+        try:
+            import objstore
+            objstore.parse_rclone_config(v)
+        except objstore.ObjError as e:
+            return None, str(e)
+        return v, None
     if len(v) > 2000 or "\n" in v or "\r" in v or "\x00" in v:
         return None, f"{s.label}: invalid value"
     if s.env in ("RCONSOLE_BACKUP_URL", "RCONSOLE_PUBLIC_URL", "RCONSOLE_UPDATE_API") and v:

@@ -43,7 +43,7 @@ These variables are removed from the environment of every command, terminal, job
 the host shell. Linux systems (VMs) never inherit the server's environment at all.
 
 `RCONSOLE_SECRET`, `RCONSOLE_PEPPER`, `RCONSOLE_ADMIN_PASSWORD`, `RCONSOLE_UPDATE_TOKEN`, `RCONSOLE_BACKUP_TOKEN`,
-`RCONSOLE_BACKUP_PASSPHRASE`, `RCONSOLE_CLUSTER_KEY`.
+`RCONSOLE_BACKUP_PASSPHRASE`, `RCONSOLE_CLUSTER_KEY`, `RCONSOLE_S3_ACCESS_KEY`, `RCONSOLE_S3_SECRET_KEY`, `RCONSOLE_WEBDAV_PASSWORD`, `RCONSOLE_RCLONE_CONFIG`.
 
 Other secrets are different: values you save with `sudo env` or `service add --env` are stored in the data directory
 (`0600`, plain JSON), and are encrypted only inside backups. See the [security model](security.md).
@@ -161,13 +161,31 @@ Other secrets are different: values you save with `sudo env` or `service add --e
 
 | Variable | Default | What it does |
 |---|---|---|
-| `RCONSOLE_STORAGE` | auto | `host` keeps files on this disk; `github` keeps your files (workspace and each system's `/home`, `/srv`, `/data`) in the backup repo and uses the disk only as a cache. Left unset it is `github` as soon as the repo, token and passphrase are configured, otherwise `host`; it also falls back to `host` when the repo is not usable. Also switchable in the dashboard. |
+| `RCONSOLE_STORAGE` | auto | `host` keeps files on this disk; `s3`, `webdav`, `rclone` and `folder` use the matching service instead of the repo; `github` keeps your files (workspace and each system's `/home`, `/srv`, `/data`) in the backup repo and uses the disk only as a cache. Left unset it is `github` as soon as the repo, token and passphrase are configured, otherwise `host`; it also falls back to `host` when the repo is not usable. Also switchable in the dashboard. |
 | `RCONSOLE_STORAGE_ENCRYPT` | `1` | Encrypt file names and contents in the repo (AES-256-GCM, key from `RCONSOLE_BACKUP_PASSPHRASE`). `0` stores them as plain text. |
 | `RCONSOLE_STORAGE_BRANCH` | `rconsole-storage` | Branch of the backup repo that holds the files (must differ from the backup branch). |
 | `RCONSOLE_STORAGE_CHUNK_MB` | `48` | Files are split into pieces of this size before upload (1 to 95; GitHub rejects files over 100 MB). |
 | `RCONSOLE_STORAGE_CACHE_MB` | `1024` | How much of the stored files may sit on the disk; above it, the least recently used big files become placeholders again. |
 | `RCONSOLE_STORAGE_STUB_MB` | `4` | Only files at least this big can become placeholders; smaller files always stay on the disk. |
 | `RCONSOLE_STORAGE_INTERVAL` | `20` | Seconds between looking for changed files to upload (minimum 5). |
+
+### Other storage services
+
+| Variable | Default | What it does |
+|---|---|---|
+| `RCONSOLE_BACKUP_TO` | auto | Where backups go: `auto` (the git repo, or `RCONSOLE_BACKUP_DIR`), `s3`, `webdav`, `rclone` or `folder`. |
+| `RCONSOLE_S3_ENDPOINT` | - | S3-compatible endpoint (R2, B2, MinIO, Wasabi, Spaces, GCS ...). Empty for AWS. |
+| `RCONSOLE_S3_BUCKET` | - | Bucket name. Keep it private. |
+| `RCONSOLE_S3_REGION` | `us-east-1` | Bucket region (`auto` for Cloudflare R2). |
+| `RCONSOLE_S3_ACCESS_KEY` | - | S3 access key. |
+| `RCONSOLE_S3_SECRET_KEY` | - | S3 secret key. |
+| `RCONSOLE_WEBDAV_URL` | - | WebDAV folder address (Nextcloud, ownCloud ...). |
+| `RCONSOLE_WEBDAV_USER` | - | WebDAV user name. |
+| `RCONSOLE_WEBDAV_PASSWORD` | - | WebDAV password or app password. |
+| `RCONSOLE_RCLONE_REMOTE` | - | rclone remote and folder, such as `gdrive:rconsole`. |
+| `RCONSOLE_RCLONE_CONFIG` | - | The `[name]` section from `rclone config`, as text or base64. |
+| `RCONSOLE_STORE_DIR` | - | Folder used when files or backups go to `folder`. |
+| `RCONSOLE_STORE_PREFIX` | `rconsole` | Folder inside the service that holds everything Rconsole writes. |
 
 ### Updating
 

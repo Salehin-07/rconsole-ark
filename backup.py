@@ -45,6 +45,7 @@ import time
 from pathlib import Path
 
 import config
+import objstore
 
 MAGIC_ENC = b"RCBK1\n"
 MAGIC_PLAIN = b"RCBK0\n"
@@ -75,33 +76,55 @@ _stop = threading.Event()
 
 
 # -------------------------------------------------------------------- config
+def destination():
+    """``git``, ``folder`` or a provider of objstore.py; ``""`` when nothing is set up."""
+    if config.BACKUP_TO != "auto":
+        return config.BACKUP_TO
+    return "git" if config.BACKUP_URL else ("folder" if config.BACKUP_DIR else "")
+
+
 def configured():
-    return bool(config.BACKUP_URL or config.BACKUP_DIR)
+    return bool(destination())
+
+
+def _driver_problems():
+    kind = destination()
+    if kind in ("", "git") or (kind == "folder" and config.BACKUP_DIR):
+        return []
+    return objstore.problems(kind)
 
 
 def problems():
     """Reasons backups cannot work with the current configuration."""
     out = []
     if not configured():
-        out.append("no destination: set RCONSOLE_BACKUP_URL (a private git repo) or RCONSOLE_BACKUP_DIR")
+        out.append("no destination: set RCONSOLE_BACKUP_URL (a private git repo), RCONSOLE_BACKUP_TO "
+                   "(s3, webdav, rclone) or RCONSOLE_BACKUP_DIR")
+    out += _driver_problems()
     if config.BACKUP_ENCRYPT and not config.BACKUP_PASSPHRASE:
         out.append("RCONSOLE_BACKUP_PASSPHRASE is not set (backups hold password hashes and API "
                    "keys, so they are encrypted; choose a long passphrase and keep a copy elsewhere)")
-    if config.BACKUP_URL and not shutil.which("git"):
+    if destination() == "git" and not shutil.which("git"):
         out.append("`git` is not installed on this server")
     return out
 
 
 def describe_target():
-    if config.BACKUP_URL:
+    kind = destination()
+    if kind and kind != "git" and not (kind == "folder" and config.BACKUP_DIR):
+        return objstore.describe(kind)
+    if kind == "git":
         return _scrub(config.BACKUP_URL) + f" (branch {config.node_branch(config.BACKUP_BRANCH)})"
-    if config.BACKUP_DIR:
+    if kind == "folder":
         return f"folder {config.BACKUP_DIR}"
     return "not configured"
 
 
 def _scrub(text):
     """Remove secrets (token, passphrase, URL credentials) from a message."""
+    text = str(text)
+    for secret in objstore.secrets_in_use():
+        text = text.replace(secret, "***")
     text = str(text)
     for secret in (config.BACKUP_TOKEN, config.BACKUP_PASSPHRASE):
         if secret:
@@ -274,6 +297,28 @@ class DirBackend:
         return dst
 
 
+class ObjectBackend:
+    """The snapshot as one object in S3, WebDAV, an rclone remote or a folder."""
+
+    def __init__(self, kind, branch):
+        self.kind, self.key = kind, objstore.full_key("backup", branch, BLOB)
+
+    def push(self, blob):
+        try:
+            objstore.driver(self.kind).put(self.key, blob)
+        except (objstore.ObjError, OSError) as e:
+            raise BackupError(_scrub(str(e))) from None
+
+    def pull(self, workdir):
+        dst = Path(workdir) / BLOB
+        try:
+            with open(dst, "wb") as f:
+                found = objstore.driver(self.kind).fetch(self.key, f.write)
+        except (objstore.ObjError, OSError) as e:
+            raise BackupError(_scrub(str(e))) from None
+        return dst if found else None
+
+
 class GitBackend:
     """Push/pull the blob as the single commit of one branch of a git remote."""
 
@@ -327,29 +372,33 @@ class GitBackend:
             raise BackupError(f"{what} failed: " + _scrub((r.stderr or r.stdout or "").strip()[:300]))
 
 
-def backend():
-    if config.BACKUP_URL:
-        return GitBackend(config.BACKUP_URL, config.BACKUP_TOKEN, config.BACKUP_USER,
-                          config.node_branch(config.BACKUP_BRANCH))
-    if config.BACKUP_DIR:
+def _backend_for(branch):
+    kind = destination()
+    if kind == "git":
+        return GitBackend(config.BACKUP_URL, config.BACKUP_TOKEN, config.BACKUP_USER, branch)
+    if kind == "folder" and config.BACKUP_DIR:
         return DirBackend(config.BACKUP_DIR)
+    if kind:
+        return ObjectBackend(kind, branch)
     raise BackupError("backups are not configured")
+
+
+def backend():
+    return _backend_for(config.node_branch(config.BACKUP_BRANCH))
 
 
 def restore_backends():
     """Where a blank node looks for its snapshot, best first. In a cluster each node writes its own branch, but a
     blank disk does not know yet that it was in one (``cluster.json`` is part of what it is restoring), so every
     branch it could have used is tried before the plain one."""
-    if config.BACKUP_URL:
-        try:
-            import cluster
-            names = cluster.restore_branches(config.BACKUP_BRANCH)
-        except Exception:
-            names = [config.BACKUP_BRANCH]
-        return [GitBackend(config.BACKUP_URL, config.BACKUP_TOKEN, config.BACKUP_USER, b) for b in names]
-    if config.BACKUP_DIR:
+    try:
+        import cluster
+        names = cluster.restore_branches(config.BACKUP_BRANCH)
+    except Exception:
+        names = [config.BACKUP_BRANCH]
+    if destination() == "folder" and config.BACKUP_DIR:
         return [DirBackend(config.BACKUP_DIR)]
-    raise BackupError("backups are not configured")
+    return [_backend_for(b) for b in names]
 
 
 def _cluster_json_is_blank(path):

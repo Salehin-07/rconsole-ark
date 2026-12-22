@@ -200,6 +200,26 @@ VM_PIDNS = (os.environ.get("RCONSOLE_VM_PIDNS") or "auto").strip().lower()   # a
 STORAGE_ENCRYPT = env_bool("RCONSOLE_STORAGE_ENCRYPT", True)
 
 
+# --- other storage services (see objstore.py): usable for files and for backups ------
+REMOTE_PROVIDERS = ("s3", "webdav", "rclone", "folder")
+STORAGE_CHOICES = ("host", "github", *REMOTE_PROVIDERS)
+S3_ENDPOINT = (os.environ.get("RCONSOLE_S3_ENDPOINT") or "").strip()
+S3_BUCKET = (os.environ.get("RCONSOLE_S3_BUCKET") or "").strip()
+S3_REGION = (os.environ.get("RCONSOLE_S3_REGION") or "").strip()
+S3_ACCESS_KEY = (os.environ.get("RCONSOLE_S3_ACCESS_KEY") or "").strip()
+S3_SECRET_KEY = (os.environ.get("RCONSOLE_S3_SECRET_KEY") or "").strip()
+WEBDAV_URL = (os.environ.get("RCONSOLE_WEBDAV_URL") or "").strip()
+WEBDAV_USER = os.environ.get("RCONSOLE_WEBDAV_USER") or ""
+WEBDAV_PASSWORD = os.environ.get("RCONSOLE_WEBDAV_PASSWORD") or ""
+RCLONE_REMOTE = (os.environ.get("RCONSOLE_RCLONE_REMOTE") or "").strip()
+RCLONE_CONFIG_TEXT = os.environ.get("RCONSOLE_RCLONE_CONFIG") or ""
+STORE_DIR = (os.environ.get("RCONSOLE_STORE_DIR") or "").strip()
+STORE_PREFIX = (os.environ.get("RCONSOLE_STORE_PREFIX") or "rconsole").strip().strip("/")
+BACKUP_TO = (os.environ.get("RCONSOLE_BACKUP_TO") or "auto").strip().lower()
+if BACKUP_TO not in ("auto", *REMOTE_PROVIDERS):
+    BACKUP_TO = "auto"
+
+
 def default_storage():
     """``github`` when the repo is already set up (URL, token and, if encrypting, the passphrase), else ``host``.
 
@@ -255,7 +275,7 @@ def node_branch(branch):
 
 
 STORAGE = (os.environ.get("RCONSOLE_STORAGE") or "").strip().lower()
-if STORAGE not in ("host", "github"):
+if STORAGE not in STORAGE_CHOICES:
     STORAGE = default_storage()
 STORAGE_BRANCH = (os.environ.get("RCONSOLE_STORAGE_BRANCH") or "rconsole-storage").strip()
 STORAGE_CHUNK_MB = max(1, min(95, env_int("RCONSOLE_STORAGE_CHUNK_MB", 48)))
@@ -303,6 +323,7 @@ UPDATE_DIR = DATA_DIR / "update"
 SECRET_ENV_VARS = (
     "RCONSOLE_SECRET", "RCONSOLE_PEPPER", "RCONSOLE_ADMIN_PASSWORD", "RCONSOLE_UPDATE_TOKEN",
     "RCONSOLE_BACKUP_TOKEN", "RCONSOLE_BACKUP_PASSPHRASE", "RCONSOLE_CLUSTER_KEY",
+    "RCONSOLE_S3_ACCESS_KEY", "RCONSOLE_S3_SECRET_KEY", "RCONSOLE_WEBDAV_PASSWORD", "RCONSOLE_RCLONE_CONFIG",
 )
 
 

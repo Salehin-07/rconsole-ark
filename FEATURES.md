@@ -1,6 +1,6 @@
 # Rconsole features
 
-Every feature of Rconsole 1.7.3, by area. This is the **map**; the details live in
+Every feature of Rconsole 1.8.0, by area. This is the **map**; the details live in
 [COMMANDS.md](COMMANDS.md) (each command, option and example), [README.md](README.md) (setup, configuration,
 security model), [DEPLOY.md](DEPLOY.md) and [FREE_HOSTING.md](FREE_HOSTING.md). A test fails when a command exists
 that is not mentioned here or in COMMANDS.md.
@@ -277,6 +277,7 @@ All through environment variables (`config.py`); the full table with defaults is
 | Backups and restore | `RCONSOLE_BACKUP_URL`, `RCONSOLE_BACKUP_TOKEN`, `RCONSOLE_BACKUP_USER`, `RCONSOLE_BACKUP_BRANCH`, `RCONSOLE_BACKUP_DIR`, `RCONSOLE_BACKUP_PASSPHRASE`, `RCONSOLE_BACKUP_ENCRYPT`, `RCONSOLE_BACKUP_INTERVAL`, `RCONSOLE_BACKUP_MAX_MB`, `RCONSOLE_RESTORE_SETUP`, `RCONSOLE_RESTORE_DEPS` |
 | MCP server (AI agents) | `RCONSOLE_MCP`, `RCONSOLE_MCP_OAUTH`, `RCONSOLE_MCP_APPROVAL_WAIT` |
 | Files in your GitHub repo | `RCONSOLE_STORAGE`, `RCONSOLE_STORAGE_ENCRYPT`, `RCONSOLE_STORAGE_BRANCH`, `RCONSOLE_STORAGE_CHUNK_MB`, `RCONSOLE_STORAGE_CACHE_MB`, `RCONSOLE_STORAGE_STUB_MB`, `RCONSOLE_STORAGE_INTERVAL` |
+| Other storage services | `RCONSOLE_BACKUP_TO`, `RCONSOLE_S3_ENDPOINT`, `RCONSOLE_S3_BUCKET`, `RCONSOLE_S3_REGION`, `RCONSOLE_S3_ACCESS_KEY`, `RCONSOLE_S3_SECRET_KEY`, `RCONSOLE_WEBDAV_URL`, `RCONSOLE_WEBDAV_USER`, `RCONSOLE_WEBDAV_PASSWORD`, `RCONSOLE_RCLONE_REMOTE`, `RCONSOLE_RCLONE_CONFIG`, `RCONSOLE_STORE_DIR`, `RCONSOLE_STORE_PREFIX` |
 | Updating | `RCONSOLE_UPDATE_REPO`, `RCONSOLE_UPDATE_TOKEN`, `RCONSOLE_UPDATE_API` |
 | Docker Compose files | `RCONSOLE_DOMAIN`, `RCONSOLE_VERSION` |
 | Docker compatibility layer (inside VMs) | `DRUN_MODE`, `DRUN_PULL_OPTS`, `DOCKER_SHIM_LOCAL`, `DOCKER_HOST` |

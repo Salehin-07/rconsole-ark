@@ -52,7 +52,7 @@ _active = False
 # ------------------------------------------------------------------ helpers
 def enabled():
     import cluster
-    return bool(config.CLUSTER_FILES) and cluster.enabled() and config.STORAGE != "github"
+    return bool(config.CLUSTER_FILES) and cluster.enabled() and config.STORAGE == "host"
 
 
 def _eh(key, e):

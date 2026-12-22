@@ -8,7 +8,8 @@
     storage unpin <path>...
     storage sync                upload changes now                                   (admin)
     storage gc [--now]          remove pieces no file uses (left by stopped uploads) (admin)
-    storage mode host|github    choose where files live                              (admin)
+    storage mode <where>        host, github, s3, webdav, rclone or folder             (admin)
+    storage test <service>      check an s3, webdav, rclone or folder connection        (admin)
     storage encrypt on|off      encrypt files in the repo (new files; see --rewrite)  (admin)
 
 Only your workspace and each system's /home, /srv and /data are kept in the repo; /root, /etc, /proc, /app
@@ -19,7 +20,9 @@ automatically. The dashboard (admins) has a page with every option.
 import os
 
 import commands
+import config
 import gitstore
+import objstore
 import sandbox
 
 
@@ -83,7 +86,7 @@ def cmd_storage(ctx, args):
         except (gitstore.StoreError, sandbox.SandboxError, OSError) as e:
             out.append(f"storage: {e}")
         return "\n".join(out)
-    if sub in ("sync", "mode", "encrypt", "gc"):
+    if sub in ("sync", "mode", "encrypt", "gc", "test"):
         if not admin:
             return f"storage {sub}: only admins can do that."
         import settings
@@ -101,9 +104,15 @@ def cmd_storage(ctx, args):
                 return f"storage gc: {e}"
             return (f"cleanup: {removed} unused piece(s) removed" +
                     (f", {waiting} more will go after the waiting period (use --now to skip it)" if waiting else ""))
+        if sub == "test":
+            kind = rest[0] if rest else config.STORAGE
+            if kind not in config.REMOTE_PROVIDERS:
+                return "usage: storage test s3|webdav|rclone|folder"
+            ok, msg = objstore.selftest(kind)
+            return f"storage test: {'OK' if ok else 'FAILED'}: {msg}"
         if sub == "mode":
-            if not rest or rest[0] not in ("host", "github"):
-                return "usage: storage mode host|github"
+            if not rest or rest[0] not in config.STORAGE_CHOICES:
+                return "usage: storage mode " + "|".join(config.STORAGE_CHOICES)
             ok, msg, _ = settings.set_values({"RCONSOLE_STORAGE": rest[0]}, ctx["username"])
             note = "" if rest[0] == "host" or not gitstore.problems() else "\n  but: " + "; ".join(gitstore.problems())
             return (msg if not ok else f"storage mode: {rest[0]} (saved; also changeable in the dashboard)") + note
@@ -114,4 +123,4 @@ def cmd_storage(ctx, args):
             ok2, m2 = gitstore.reencode()
             return f"encryption {rest[0]}: {m2}"
         return msg if not ok else f"encryption {rest[0]} for new files (add --rewrite to convert the stored ones)"
-    return "usage: storage [status | get <path> | pin <path> | unpin <path> | sync | gc [--now] | mode host|github | encrypt on|off]"
+    return "usage: storage [status | get <path> | pin <path> | unpin <path> | sync | gc [--now] | mode host|github|s3|webdav|rclone|folder | test <service> | encrypt on|off]"

@@ -26,6 +26,7 @@ Files and folders have the same key in the manifest whatever created them: ``hos
 or ``vm/<user>/<system>/<guest path>``.
 """
 import base64
+import concurrent.futures
 import contextlib
 import gzip
 import hashlib
@@ -45,6 +46,7 @@ import time
 from pathlib import Path
 
 import config
+import objstore
 
 STUB_MAGIC = b"#RCONSOLE-REMOTE-FILE v1\n"
 ENC_MAGIC = b"RCE1"
@@ -93,25 +95,51 @@ def git_ok():
 
 def problems():
     out = []
-    if not config.BACKUP_URL:
-        out.append("no repository: set RCONSOLE_BACKUP_URL (a private git repo) and RCONSOLE_BACKUP_TOKEN")
+    kind = provider() if config.STORAGE == "host" else config.STORAGE
+    if kind == "github":
+        if not config.BACKUP_URL:
+            out.append("no repository: set RCONSOLE_BACKUP_URL (a private git repo) and RCONSOLE_BACKUP_TOKEN")
+        if not git_ok():
+            out.append("`git` is not installed on this server")
+        if config.STORAGE_BRANCH == config.BACKUP_BRANCH:
+            out.append("the storage branch must differ from the backup branch")
+    else:
+        out += objstore.problems(kind)
     if config.STORAGE_ENCRYPT and not config.BACKUP_PASSPHRASE:
         out.append("encryption is on but there is no passphrase (RCONSOLE_BACKUP_PASSPHRASE); "
                    "set one or turn encryption off")
-    if not git_ok():
-        out.append("`git` is not installed on this server")
-    if config.STORAGE_BRANCH == config.BACKUP_BRANCH:
-        out.append("the storage branch must differ from the backup branch")
     return out
 
 
 def wanted():
-    return config.STORAGE == "github"
+    return config.STORAGE != "host"
 
 
 def active():
     """Is repo storage doing anything right now? (False = every hook is a no-op: files live on the host.)"""
     return (wanted() or _hydrating_all) and not problems()
+
+
+def _switch_provider():
+    """The provider was changed: bring every placeholder back from the old one, then forget what was stored there
+    so that everything is uploaded to the new one."""
+    target = config.STORAGE
+    last = STATE.get("provider") or "github"
+    if target == "host" or target == last:
+        if target != "host":
+            STATE["provider"] = target
+        return True
+    if STUBS:
+        hydrate(list(STUBS))
+        if STUBS:
+            _set(last_error=f"some files are still only in the old storage ({last}); switching waits for them")
+            return False
+    with _lock:
+        STATE.update(provider=target, head=None, man={}, store={}, local={}, blobs=[], synced_roots=[], orphans={})
+        _key_cache.clear()
+        _last_up.clear()          # the per-file cool-down belongs to the old storage
+    _save_state()
+    return True
 
 
 def status():
@@ -126,7 +154,8 @@ def status():
                  encrypted=config.STORAGE_ENCRYPT, files=files, bytes=size, pieces=pieces,
                  placeholders=len(STUBS), placeholder_bytes=sum(STUBS.values()), cache_bytes=local_bytes,
                  cache_limit=config.STORAGE_CACHE_MB * 1024 * 1024, chunk_mb=config.STORAGE_CHUNK_MB,
-                 branch=config.node_branch(config.STORAGE_BRANCH), repo=_scrub(config.BACKUP_URL), interval=config.STORAGE_INTERVAL,
+                 branch=config.node_branch(config.STORAGE_BRANCH), repo=_scrub(config.BACKUP_URL), provider=provider(),
+                 target=_scrub(config.BACKUP_URL) if provider() == "github" else objstore.describe(provider()), interval=config.STORAGE_INTERVAL,
                  running=bool(_thread and _thread.is_alive()), head=(STATE["head"] or "")[:10],
                  pinned=len(STATE["pins"]), hydrating_all=_hydrating_all, unused_pieces=len(STATE["orphans"]))
     return s
@@ -134,7 +163,7 @@ def status():
 
 def _scrub(text):
     text = str(text)
-    for secret in (config.BACKUP_TOKEN, config.BACKUP_PASSPHRASE):
+    for secret in (config.BACKUP_TOKEN, config.BACKUP_PASSPHRASE, *objstore.secrets_in_use()):
         if secret:
             text = text.replace(secret, "***")
     if config.BACKUP_TOKEN:
@@ -281,7 +310,95 @@ def _scratch(prefix="rc-st-"):
         shutil.rmtree(d, ignore_errors=True)
 
 
-class Reader:
+def provider():
+    """Where the stored files are. While placeholders exist this stays the place they were saved to, so switching
+    providers never orphans them."""
+    last = STATE.get("provider") or "github"
+    if config.STORAGE == "host" or (STUBS and config.STORAGE != last):
+        return last
+    return config.STORAGE
+
+
+def _obj_root():
+    return objstore.full_key("files", config.node_branch(config.STORAGE_BRANCH))
+
+
+def Reader(limit_bytes=None):
+    return _GitReader(limit_bytes) if provider() == "github" else _ObjReader(provider())
+
+
+def _manifest_tip(store_raw, manifest_raw):
+    return hashlib.sha256((store_raw or b"") + b"\0" + (manifest_raw or b"")).hexdigest()
+
+
+def _obj_guard(fn, *args):
+    try:
+        return fn(*args)
+    except (objstore.ObjError, OSError) as e:
+        raise StoreError(_scrub(str(e))) from None
+
+
+class _ObjReader:
+    """The same interface as the git reader, over an object store."""
+
+    def __init__(self, kind):
+        self.kind, self.tip, self._cache = kind, None, {}
+
+    def __enter__(self):
+        self.d = _obj_guard(objstore.driver, self.kind)
+        self.root = _obj_root()
+        raw = _obj_guard(self.d.get, f"{self.root}/store.json")
+        if raw is not None:
+            try:
+                name = json.loads(raw).get("manifest") or "manifest.gz"
+            except ValueError:
+                raise StoreError("the stored file list is unreadable") from None
+            data = _obj_guard(self.d.get, f"{self.root}/{name}")
+            self._cache = {"store.json": raw, name: data}
+            self.tip = _manifest_tip(raw, data)
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def read(self, path):
+        return self._cache[path] if path in self._cache else _obj_guard(self.d.get, f"{self.root}/{path}")
+
+    def stream(self, path, sink):
+        if not _obj_guard(self.d.fetch, f"{self.root}/{path}", sink):
+            raise StoreError("could not fetch a stored piece: it is missing")
+
+    def batch(self, paths):
+        with concurrent.futures.ThreadPoolExecutor(self.d.workers) as pool:
+            got = pool.map(self.read, paths)
+            return {p: data for p, data in zip(paths, got) if data is not None}
+
+    def ls(self):
+        return _obj_guard(self.d.list, self.root)
+
+
+def _obj_push(add, remove, extra):
+    """Pieces first, then the file list, then store.json (which names it), then removals: a reader sees either the
+    previous complete state or the new one."""
+    d, root = _obj_guard(objstore.driver, provider()), _obj_root()
+    for path, src in add.items():
+        _obj_guard(d.put, f"{root}/{path}", src)
+        with contextlib.suppress(OSError):
+            os.unlink(src)
+    extra = extra or {}
+    for path in sorted(extra, key=lambda p: p == "store.json"):
+        _obj_guard(d.put_bytes, f"{root}/{path}", extra[path])
+    for path in remove:
+        if path not in extra:
+            _obj_guard(d.delete, f"{root}/{path}")
+    if "store.json" in extra:
+        name = json.loads(extra["store.json"]).get("manifest") or "manifest.gz"
+        return _manifest_tip(extra["store.json"], extra.get(name))
+    with _ObjReader(provider()) as rd:          # only pieces changed: the file list, and so the tip, did not
+        return rd.tip or STATE["head"] or "0" * 40
+
+
+class _GitReader:
     """A throw-away partial clone of the storage branch: trees only, file data fetched on demand."""
 
     def __init__(self, limit_bytes=None):
@@ -410,6 +527,8 @@ class Reader:
 def push_commit(add, remove, extra, message):
     """Replace the storage branch with ONE commit: its current tree + ``add`` (``{repo path: local file}``)
     + ``extra`` (``{repo path: bytes}``) - ``remove``. Local ``add`` files are consumed."""
+    if provider() != "github":
+        return _obj_push(add, remove, extra)
     total = sum(os.path.getsize(p) for p in add.values()) if add else 0
     with _scratch("rc-push-") as d:
         def g(args, **kw):
@@ -471,7 +590,7 @@ def _load_state():
     except (OSError, ValueError):
         raw = {}
     with _lock:
-        for k in ("head", "man", "store", "local", "blobs", "pins", "synced_roots", "orphans"):
+        for k in ("head", "man", "store", "local", "blobs", "pins", "synced_roots", "orphans", "provider"):
             if k in raw:
                 STATE[k] = raw[k]
         STUBS.clear()
@@ -886,6 +1005,8 @@ def sync_once(reason="scheduled", force=False):
     try:
         if _blocked or not _booted:
             return False, _blocked or "repo storage is still starting"
+        if not _switch_provider():
+            return False, _S["last_error"]
         _set(state="scanning", message="looking for changes")
         puts, dels, seen_roots, hot = _scan()
         if not puts and not dels and not force:
@@ -1534,6 +1655,7 @@ def bootstrap(log=print):
         shutil.rmtree(config.STORAGE_DIR / "tmp", ignore_errors=True)
         shutil.rmtree(config.STORAGE_DIR / "stage", ignore_errors=True)
         config.WORKSPACE_DIR.mkdir(parents=True, exist_ok=True)
+        _switch_provider()
         t0 = time.time()
         _set(state="restoring", message="restoring files from the repository")
         with _sync_lock:
@@ -1570,7 +1692,7 @@ def _retry_boot():
 def hydrate_all(log=print):
     """Pull every placeholder back to disk (used when you switch back to host storage)."""
     global _hydrating_all
-    if not git_ok() or not config.BACKUP_URL:
+    if provider() == "github" and (not git_ok() or not config.BACKUP_URL):
         return 0
     _hydrating_all = True
     n = 0
@@ -1667,8 +1789,6 @@ def pin(host_path, on=True):
 
 def settings_changed(_value=None):
     """Hook for the dashboard: something in the storage settings changed."""
-    if not git_ok():
-        return
     if wanted() and not problems():
         if not _booted or not STATE["synced_roots"]:
             threading.Thread(target=_enable, name="rconsole-storage-enable", daemon=True).start()
@@ -1685,6 +1805,7 @@ def _enable():
     else:
         with _sync_lock:
             try:
+                _switch_provider()
                 materialize(log=lambda m: None)
             except Exception as e:
                 _set(last_error=_scrub(str(e)))
@@ -1746,6 +1867,7 @@ def forget_everything():
     with _lock:
         STATE.update({"head": None, "man": {}, "store": {}, "local": {}, "blobs": [], "pins": [], "synced_roots": [],
                       "orphans": {}})
+        STATE.pop("provider", None)
         STUBS.clear()
         _last_up.clear()
         _key_locks.clear()
