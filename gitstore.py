@@ -323,8 +323,8 @@ def _obj_root():
     return objstore.full_key("files", config.node_branch(config.STORAGE_BRANCH))
 
 
-def Reader(limit_bytes=None):
-    return _GitReader(limit_bytes) if provider() == "github" else _ObjReader(provider())
+def open_reader(limit_bytes=None):
+    return Reader(limit_bytes) if provider() == "github" else _ObjReader(provider())
 
 
 def _manifest_tip(store_raw, manifest_raw):
@@ -398,7 +398,7 @@ def _obj_push(add, remove, extra):
         return rd.tip or STATE["head"] or "0" * 40
 
 
-class _GitReader:
+class Reader:
     """A throw-away partial clone of the storage branch: trees only, file data fetched on demand."""
 
     def __init__(self, limit_bytes=None):
@@ -1038,7 +1038,7 @@ def _apply(puts, dels, reason):
     encrypt = bool(config.STORAGE_ENCRYPT)
     with _lock:
         local = STATE["local"]
-    with Reader() as rd:
+    with open_reader() as rd:
         remote_store, remote_man = _load_remote(rd)
         tip = rd.tip
     with _lock:
@@ -1121,7 +1121,7 @@ def _apply(puts, dels, reason):
         _push_pieces()
         # 2. every piece the new entries need must now be in the repository; otherwise the entry is not published
         if batch_prev:
-            with Reader() as rd:
+            with open_reader() as rd:
                 present = {x.rsplit("/", 1)[-1] for x in rd.ls() if x.startswith("b/")}
             lost = set()
             for k in list(batch_prev):
@@ -1250,7 +1250,7 @@ def _gc_locked(grace):
     global _gc_at
     now = time.time()
     _gc_at = now
-    with Reader() as rd:
+    with open_reader() as rd:
         if not rd.tip:
             return 0, 0
         store, man = _load_remote(rd)
@@ -1321,7 +1321,7 @@ def hydrate(keys, rd=None):
     """Bring the real data of the placeholder(s) ``keys`` back to disk. Returns the number restored."""
     n = 0
     own = rd is None
-    ctx = Reader() if own else contextlib.nullcontext(rd)
+    ctx = open_reader() if own else contextlib.nullcontext(rd)
     with ctx as reader:
         for key in keys:
             with _lock_for(key):
@@ -1530,7 +1530,7 @@ def evict(key):
 def materialize(prefix_filter=None, log=print):
     """Recreate the stored folders on this disk from the repo: folders and links, small files with their data,
     big files as placeholders. Existing files are never overwritten. Returns ``(restored, placeholders)``."""
-    with Reader(limit_bytes=config.STORAGE_STUB_MB * 1024 * 1024) as rd:
+    with open_reader(limit_bytes=config.STORAGE_STUB_MB * 1024 * 1024) as rd:
         store, man = _load_remote(rd)
         if not rd.tip:
             return 0, 0
@@ -1700,7 +1700,7 @@ def hydrate_all(log=print):
         keys = sorted(STUBS)
         _set(state="hydrating", total=len(keys), done=0, message="bringing every file back to this disk")
         with _sync_lock:
-            with Reader() as rd:
+            with open_reader() as rd:
                 for i, k in enumerate(keys, 1):
                     try:
                         n += hydrate([k], rd=rd)
@@ -1721,7 +1721,7 @@ def reencode(log=print):
     with _sync_lock:
         _set(state="re-encoding", message="rewriting stored files", done=0)
         try:
-            with Reader() as rd:
+            with open_reader() as rd:
                 store, man = _load_remote(rd)
                 todo = [k for k, e in man.items() if e.get("t") == "f" and bool(e.get("e")) != encrypt]
                 _set(total=len(todo))

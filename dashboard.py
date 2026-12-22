@@ -1060,7 +1060,7 @@ def _perform_settings(actor, action, data):
         if probs:
             return False, "; ".join(probs), "repo"
         try:
-            with gitstore.Reader() as rd:
+            with gitstore.open_reader() as rd:
                 if not rd.tip:
                     return True, "repository reachable; nothing is stored there yet", "repo"
                 gitstore._load_remote(rd)
