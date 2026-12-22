@@ -93,7 +93,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   await go("repo");
   check("repo: hero says where files live", !!d.querySelector(".hero h2") && /live on this host|live in your GitHub repo|finish the setup/.test(d.querySelector(".hero h2").textContent));
   check("repo: four stat tiles", d.querySelectorAll(".tiles .tile").length === 4);
-  check("repo: connect form has url, token, passphrase and branch", d.querySelectorAll(".step").length >= 3 && d.querySelectorAll("#dmain .step input[type=password]").length === 2);
+  check("repo: connect form has url, token, passphrase and branch", d.querySelectorAll(".step").length >= 3 && d.querySelector("#dmain .step").closest(".card").querySelectorAll("input[type=password]").length === 2);
   check("repo: mode is a segmented control", d.querySelectorAll(".seg button").length === 3 && !!d.querySelector(".seg button[aria-checked=true]"));
   check("repo: encryption is a switch", !!d.querySelector("#dmain .switch[role=switch]"));
   const seg = d.querySelectorAll(".seg button"); const applyBtn = [...d.querySelectorAll("#dmain button")].find((b) => b.textContent === "Apply");
