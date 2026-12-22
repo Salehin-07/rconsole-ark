@@ -23,16 +23,21 @@ RCONSOLE_BACKUP_TO=s3
 
 `RCONSOLE_WEBDAV_URL`, `RCONSOLE_WEBDAV_USER`, `RCONSOLE_WEBDAV_PASSWORD`.
 
-## Google Drive and everything else (rclone)
+## Google Drive and other clouds
 
-1. On your own computer install [rclone](https://rclone.org/install/) and run `rclone config` to create a remote
-   (for example `gdrive`, type *drive*).
-2. Copy its section from the file shown by `rclone config file`, including the `[gdrive]` line.
-3. Set `RCONSOLE_RCLONE_CONFIG` to that text, or to its base64 form if your host only takes one line
-   (`base64 -w0 section.conf`), and `RCONSOLE_RCLONE_REMOTE=gdrive:rconsole`.
+Everything is done on the dashboard (**Repo storage, Other storage services, Google Drive and other clouds**), from a
+phone or computer. Nothing to install on your device.
 
-Rconsole downloads rclone on first use and verifies its checksum. rclone needs memory of its own, so on very small
-instances S3 is the lighter choice. SFTP keys must be given inline (`key_pem`), not as a file path.
+* **Dropbox, OneDrive, Box, pCloud, Yandex:** press *Sign in*, allow access, then copy the address of the page that
+  fails to load (`http://127.0.0.1:53682/...`) and paste it back.
+* **Google Drive:** needs your own free OAuth client, because rclone's shared Google sign-in is being retired.
+  In Google Cloud Console enable the Drive API, publish the consent screen, create an OAuth client of type
+  *Web application* with the redirect address the dashboard shows, and enter its ID and secret. Rconsole only asks
+  for access to files it creates itself (`drive.file`).
+* **Mega, SFTP, FTP, Azure Blob:** fill in the form.
+
+Afterwards choose *Other* under **Where your files live**, or pick it under **Backups go to**.
+If your host wipes its disk, press **Show as environment variables** and add both lines to the host's environment.
 
 ## Folder
 

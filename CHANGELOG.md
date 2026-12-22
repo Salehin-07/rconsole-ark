@@ -10,6 +10,8 @@ All notable changes. The format follows [Keep a Changelog](https://keepachangelo
   Spaces, Google Cloud Storage), WebDAV, a folder, or any rclone remote (Google Drive, OneDrive, Dropbox, Box, Mega,
   pCloud, Azure Blob, SFTP, FTP and more). Files are split and encrypted the same way as with the GitHub repo.
 - `RCONSOLE_STORAGE` accepts `s3`, `webdav`, `rclone` and `folder`; `RCONSOLE_BACKUP_TO` picks where backups go.
+- Cloud accounts are connected from the dashboard (Google Drive with your own OAuth client; Dropbox, OneDrive,
+  Box, pCloud, Yandex by sign-in; Mega, SFTP, FTP, Azure by form). Nothing is installed on your own device.
 - Dashboard: **Other storage services** on the Repo storage page, with a connection test; `storage test <service>`.
 
 ### Fixed

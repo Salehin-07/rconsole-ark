@@ -1,5 +1,7 @@
 """Storage drivers (objstore.py) and their use by repo storage and backups."""
+import base64
 import datetime
+import json
 import shutil
 import tempfile
 import unittest
@@ -9,6 +11,7 @@ from unittest import mock
 import helpers  # noqa: F401  (sets up the test data folder)
 
 import backup
+import cloudconnect
 import config
 import objstore
 
@@ -50,6 +53,36 @@ class FolderAndSigning(unittest.TestCase):
             out = Path(self.tmp) / "out"
             out.mkdir()
             self.assertEqual(backup.restore_backends()[-1].pull(out).read_bytes(), b"snapshot")
+
+
+class CloudSignIn(unittest.TestCase):
+    def test_redirect_flow_is_single_use_and_tied_to_the_admin(self):
+        url = cloudconnect.start_redirect("drive", "id", "sec", "https://x.example", "ann")
+        self.assertIn("redirect_uri=https%3A%2F%2Fx.example%2Fconnect%2Fcallback", url)
+        state = url.split("state=")[1].split("&")[0]
+        with self.assertRaises(cloudconnect.ConnectError):
+            cloudconnect.finish_redirect(state, "code", "bob")
+        got = {"access_token": "a", "refresh_token": "r", "expires_in": 3600}
+        with mock.patch.object(cloudconnect, "_http_json", return_value=got), \
+                mock.patch.object(cloudconnect, "_save", return_value="ok") as save:
+            self.assertEqual(cloudconnect.finish_redirect(state, "code", "ann"), "ok")
+        self.assertIn("refresh_token", save.call_args[0][1]["token"])
+        with self.assertRaises(cloudconnect.ConnectError):
+            cloudconnect.finish_redirect(state, "code", "ann")
+
+    def test_token_is_read_from_both_output_forms(self):
+        token = '{"access_token":"a"}'
+        self.assertEqual(cloudconnect.parse_token(f"--->\n{token}\n<---End paste")["access_token"], "a")
+        blob = base64.urlsafe_b64encode(json.dumps({"token": token}).encode()).decode().rstrip("=")
+        self.assertEqual(cloudconnect.parse_token(f"--->\n{blob}\n<---")["access_token"], "a")
+        self.assertIsNone(cloudconnect.parse_token("failed"))
+
+    def test_pasted_address_must_be_the_local_sign_in(self):
+        proc = mock.Mock()
+        proc.poll.return_value = None
+        with mock.patch.dict(cloudconnect._paste, {"proc": proc, "actor": "ann"}):
+            with self.assertRaises(cloudconnect.ConnectError):
+                cloudconnect.finish_paste("https://evil.example/?code=1&state=2", "ann")
 
 
 if __name__ == "__main__":

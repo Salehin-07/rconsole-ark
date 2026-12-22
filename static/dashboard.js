@@ -608,7 +608,7 @@
                         rclone: "Files are saved in your rclone remote (Google Drive, OneDrive, Dropbox...) and this disk only caches them.",
                         folder: "Files are saved in the storage folder (for example a mounted disk)." };
         const seg = h("div", { class: "seg", role: "radiogroup", "aria-label": "Where files live" });
-        const which = h("select", { "aria-label": "Other service", style: "margin-top:10px" }, [["s3", "S3 compatible"], ["webdav", "WebDAV"], ["rclone", "rclone (Google Drive and more)"], ["folder", "Folder"]].map(([v, l]) => h("option", { value: v }, l)));
+        const which = h("select", { "aria-label": "Other service", style: "margin-top:10px" }, [["s3", "S3 compatible"], ["webdav", "WebDAV"], ["rclone", "Google Drive and other clouds"], ["folder", "Folder"]].map(([v, l]) => h("option", { value: v }, l)));
         const isOther = () => mode !== "host" && mode !== "github";
         if (isOther()) which.value = mode;
         which.addEventListener("change", () => { mode = which.value; refreshSeg(); });
@@ -628,8 +628,8 @@
           s3: ["S3 compatible", ["ENDPOINT", "BUCKET", "REGION", "ACCESS_KEY", "SECRET_KEY"].map((x) => "RCONSOLE_S3_" + x),
                "AWS, Cloudflare R2, Backblaze B2, Wasabi, MinIO, DigitalOcean Spaces, Google Cloud (HMAC keys)."],
           webdav: ["WebDAV", ["URL", "USER", "PASSWORD"].map((x) => "RCONSOLE_WEBDAV_" + x), "Nextcloud, ownCloud and other WebDAV servers."],
-          rclone: ["rclone (Google Drive and more)", ["RCONSOLE_RCLONE_REMOTE", "RCONSOLE_RCLONE_CONFIG"],
-                   "Google Drive, OneDrive, Dropbox, Box, Mega, pCloud, Azure, SFTP, FTP. Run `rclone config` on your computer, then paste that [name] section here."],
+          rclone: ["Google Drive and other clouds", ["RCONSOLE_RCLONE_REMOTE", "RCONSOLE_RCLONE_CONFIG"],
+                   "Sign in above; nothing to install. The fields below are only for editing by hand."],
           folder: ["Folder", ["RCONSOLE_STORE_DIR"], "A folder or mounted disk on this machine."],
         };
         const pick = h("select", { "aria-label": "Service" }, Object.entries(SERVICES).map(([k, [label]]) => h("option", { value: k }, label)));
@@ -652,16 +652,87 @@
         };
         pick.addEventListener("change", drawForm);
         drawForm();
+        // sign in from here: no tools on your own device
+        const connect = h("div", {});
+        const cloud = async (body) => {
+          try {
+            const r = await api("/api/cloud", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+            const d = await r.json();
+            if (!d.ok) toast(d.message || d.error || "failed", true); else if (d.message) toast(d.message);
+            return d;
+          } catch (e) { toast("request failed", true); return { ok: false }; }
+        };
+        const field = (label, el) => h("div", { class: "field" }, h("div", { class: "field-top" }, h("label", {}, label)), el);
+        const text = (secret, value) => { const el = h("input", { type: secret ? "password" : "text", autocomplete: "off", autocapitalize: "none", spellcheck: "false" }); el.value = value || ""; return el; };
+        const button = (label, onclick, solid) => h("button", { type: "button", class: solid ? "b solid" : "b", style: "margin:8px 8px 0 0", onclick }, label);
+        const link = (url, label) => h("a", { class: "b solid", href: url, target: "_blank", rel: "noopener noreferrer", style: "display:inline-block;margin:10px 0" }, label);
+        const drawConnect = (info) => {
+          const svc = h("select", { "aria-label": "Account" }, info.services.map((s) => h("option", { value: s.id }, s.label)));
+          const body = h("div", {});
+          const draw = () => {
+            const s = info.services.find((x) => x.id === svc.value) || info.services[0];
+            const parts = [];
+            if (s.fields.length) {
+              const els = s.fields.map((f) => [f.name, text(f.secret, f.default)]);
+              parts.push(...s.fields.map((f, i) => field(f.label, els[i][1])),
+                button("Connect", () => cloud({ step: "form", service: s.id, fields: Object.fromEntries(els.map(([n, el]) => [n, el.value])) }), true));
+            }
+            if (s.paste) {
+              const step = h("div", {});
+              parts.push(h("p", { class: "hint" }, "No setup needed."), button(`Sign in to ${s.label}`, async () => {
+                const d = await cloud({ step: "paste-start", service: s.id });
+                if (!d.ok) return;
+                const address = text(false);
+                step.replaceChildren(link(d.url, "1. Open the sign-in page"),
+                  h("p", { class: "hint" }, "2. Allow access. The next page will not load, and that is expected. Copy its whole address (it starts with http://127.0.0.1:53682/)."),
+                  field("3. Paste the address here", address), button("Finish", () => cloud({ step: "paste-finish", address: address.value }), true));
+              }, true), step);
+            }
+            if (s.own) {
+              const id = text(false), secret = text(true);
+              const guide = s.id === "drive"
+                ? ["In Google Cloud Console (works in a phone browser) create a project and enable the Google Drive API.",
+                   "Set up the consent screen and publish it (In production), so the sign-in does not expire weekly.",
+                   "Create credentials, OAuth client ID, type Web application, and add the redirect address below."]
+                : [`Create an app in the ${s.label} developer console and add the redirect address below.`];
+              const form = [h("ol", { class: "hint" }, guide.map((g) => h("li", {}, g))),
+                s.id === "drive" ? link("https://console.cloud.google.com/apis/credentials", "Open Google Cloud Console") : null,
+                field("Redirect address (copy it exactly)", text(false, info.redirect_uri)),
+                field("Client ID", id), field("Client secret", secret),
+                button(`Connect ${s.label}`, async () => {
+                  const d = await cloud({ step: "redirect", service: s.id, client_id: id.value, client_secret: secret.value });
+                  if (d.ok) location.href = d.url;
+                }, !s.paste)];
+              parts.push(s.paste ? h("details", {}, h("summary", {}, "Use my own app instead"), ...present(form)) : h("div", {}, ...present(form)));
+            }
+            body.replaceChildren(...present(parts));
+          };
+          svc.addEventListener("change", draw);
+          const env = h("div", {});
+          connect.replaceChildren(field("Account", svc), body, button("Show as environment variables", async () => {
+            const d = await cloud({ step: "env" });
+            if (!d.ok) return;
+            const box = h("textarea", { rows: 5, readonly: "readonly" });
+            box.value = d.env;
+            env.replaceChildren(h("p", { class: "hint" }, "Secret. If your host wipes its disk (Render free does), add these two to its environment."), box);
+          }), env);
+          draw();
+        };
+        cloud({ step: "info" }).then((d) => { if (d.ok && d.services) drawConnect(d); });
+        const showConnect = () => { connect.style.display = pick.value === "rclone" ? "" : "none"; };
+        pick.addEventListener("change", showConnect);
+        showConnect();
+
         const saveRemote = async () => {
           const values = {};
           for (const [env, [el, secret]] of Object.entries(inputs)) if (!secret || el.value) values[env] = el.value.trim();
           delete cacheV.repo; await act({ action: "repo.remote", values });
         };
-        const backupTo = h("select", { "aria-label": "Back up to" }, [["auto", "Git repo / folder (default)"], ["s3", "S3"], ["webdav", "WebDAV"], ["rclone", "rclone"], ["folder", "Folder"]].map(([v, l]) => h("option", { value: v }, l)));
+        const backupTo = h("select", { "aria-label": "Back up to" }, [["auto", "Git repo / folder (default)"], ["s3", "S3"], ["webdav", "WebDAV"], ["rclone", "Cloud account"], ["folder", "Folder"]].map(([v, l]) => h("option", { value: v }, l)));
         backupTo.value = (S.RCONSOLE_BACKUP_TO && S.RCONSOLE_BACKUP_TO.value) || "auto";
         backupTo.addEventListener("change", () => { delete cacheV.repo; act({ action: "repo.remote", values: { RCONSOLE_BACKUP_TO: backupTo.value } }); });
         const remote = h("div", { class: "card" }, h("h3", {}, "Other storage services"),
-          h("div", { class: "field" }, h("div", { class: "field-top" }, h("label", {}, "Service")), pick), form,
+          h("div", { class: "field" }, h("div", { class: "field-top" }, h("label", {}, "Service")), pick), connect, form,
           h("div", { style: "display:flex;gap:10px;flex-wrap:wrap;margin-top:16px" }, h("button", { type: "button", class: "b solid", onclick: saveRemote }, "Save"),
             h("button", { type: "button", class: "b", onclick: () => act({ action: "repo.remote_test", provider: pick.value }) }, "Test saved settings")),
           h("div", { class: "field" }, h("div", { class: "field-top" }, h("label", {}, "Backups go to")), backupTo));

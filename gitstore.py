@@ -120,6 +120,24 @@ def active():
     return (wanted() or _hydrating_all) and not problems()
 
 
+def release_remote(kind):
+    """Before another account of ``kind`` is connected: fetch every placeholder from the current one, then forget
+    what was stored there so that everything is uploaded to the new one. False: files could not be fetched."""
+    if provider() != kind or not STATE.get("head"):
+        return True
+    with _sync_lock:
+        if STUBS:
+            hydrate(list(STUBS))
+            if STUBS:
+                return False
+        with _lock:
+            STATE.update(head=None, man={}, store={}, local={}, blobs=[], synced_roots=[], orphans={})
+            _key_cache.clear()
+            _last_up.clear()
+        _save_state()
+    return True
+
+
 def _switch_provider():
     """The provider was changed: bring every placeholder back from the old one, then forget what was stored there
     so that everything is uploaded to the new one."""
