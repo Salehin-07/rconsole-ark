@@ -856,7 +856,16 @@ def _repo_view():
             "settings": {k: snap[k] for k in snap if k.startswith(("RCONSOLE_STORAGE", "RCONSOLE_BACKUP_TO", "RCONSOLE_S3_",
                                                                   "RCONSOLE_WEBDAV_", "RCONSOLE_CLOUD_", "RCONSOLE_GOOGLE_", "RCONSOLE_ONEDRIVE_", "RCONSOLE_DROPBOX_",
                                                                   "RCONSOLE_STORE_"))},
+            "backup_ready": {k: not _unready_backup({"RCONSOLE_BACKUP_TO": k}) for k in config.REMOTE_PROVIDERS},
             "restart_needed": settings.pending_restart()}
+
+
+def _unready_backup(values):
+    """Why the chosen backup destination cannot be used yet, or "" when it can."""
+    kind = str((values or {}).get("RCONSOLE_BACKUP_TO") or "auto")
+    if kind not in config.REMOTE_PROVIDERS or (kind == "folder" and config.BACKUP_DIR) or not objstore.problems(kind):
+        return ""
+    return f"{objstore.LABELS.get(kind, kind)} is not set up yet. Save its details first."
 
 
 def _threaded(fn, name):
@@ -981,6 +990,8 @@ def _perform_settings(actor, action, data):
     import gitstore
     if action == "settings.save":
         changes = data.get("changes")
+        if isinstance(changes, dict) and _unready_backup(changes) and not any(k.startswith(("RCONSOLE_S3_", "RCONSOLE_WEBDAV_", "RCONSOLE_CLOUD_", "RCONSOLE_STORE_")) for k in changes):
+            return False, _unready_backup(changes), "settings"
         ok, msg, _r = settings.set_values(changes if isinstance(changes, dict) else {}, actor)
         return ok, msg, "settings"
     if action == "settings.reset":
@@ -1030,6 +1041,9 @@ def _perform_settings(actor, action, data):
         allowed = {s.env for s in settings.SETTINGS if s.group == "remote"}
         if not isinstance(values, dict) or not values or set(values) - allowed:
             return False, "nothing to change", "repo"
+        # picking a destination on its own needs it to be set up already
+        if len(values) == 1 and _unready_backup(values):
+            return False, _unready_backup(values), "repo"
         ok, msg, _r = settings.set_values(values, actor)
         return ok, msg, "repo"
     if action == "repo.remote_test":

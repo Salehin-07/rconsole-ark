@@ -1,7 +1,7 @@
 # Other storage services
 
 Files (`RCONSOLE_STORAGE`) and backups (`RCONSOLE_BACKUP_TO`) can also use `cloud` (Google Drive, Dropbox,
-OneDrive), `s3`, `webdav` or `folder`. Everything is set on the dashboard's **Repo storage** page.
+OneDrive), `s3`, `webdav` or `folder`. Everything is set on the dashboard's **Storage** page.
 
 ## Google Drive, Dropbox, OneDrive
 

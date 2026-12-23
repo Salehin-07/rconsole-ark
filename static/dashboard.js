@@ -6,8 +6,8 @@
   const ADMIN = !!window.RCONSOLE_ADMIN;
   // [id, label, icon, shown in the phone's bottom bar, short label for it]
   const ADMIN_TABS = [["overview", "Overview", "grid", 1, "Overview"], ["systems", "Systems", "server", 1, "Systems"],
-                ["repo", "Repo storage", "cloud", 1, "Repo"], ["settings", "Settings", "sliders", 1, "Settings"],
-                ["agent", "AI agent", "spark", 0], ["mcp", "AI agents (MCP)", "lock", 0],
+                ["repo", "Storage", "cloud", 1, "Storage"], ["settings", "Settings", "sliders", 1, "Settings"],
+                ["agent", "AI agent", "spark", 0], ["mcp", "MCP", "lock", 0],
                 ["processes", "Processes", "list", 0], ["users", "Users", "users", 0], ["apps", "Apps", "arrows", 0],
                 ["cluster", "Cluster", "cloud", 0],
                 ["activity", "Activity", "pulse", 0], ["health", "Health", "heart", 0], ["account", "Account", "lock", 0]];
@@ -15,7 +15,14 @@
   const USER_TABS = [["overview", "Overview", "grid", 1, "Overview"], ["services", "Services", "refresh", 1, "Services"],
                      ["apps", "Apps", "arrows", 1, "Apps"], ["systems", "Systems", "server", 1, "Systems"],
                      ["processes", "Processes", "list", 0], ["account", "Account", "lock", 0]];
-  const TABS = ADMIN ? ADMIN_TABS : USER_TABS;
+  // The menu is read in groups: what runs here, where data lives, AI, then administration.
+  const GROUPS = ADMIN ? [["", ["overview"]], ["Workloads", ["systems", "processes", "apps", "cluster"]], ["Data", ["repo"]],
+      ["AI", ["agent", "mcp"]], ["Manage", ["users", "activity", "health", "settings", "account"]]]
+    : [["", ["overview"]], ["Workloads", ["services", "apps", "systems", "processes"]], ["Manage", ["account"]]];
+  const RAW = ADMIN ? ADMIN_TABS : USER_TABS;
+  const TABS = GROUPS.flatMap(([, ids]) => ids.map((id) => RAW.find((t) => t[0] === id)));
+  const groupOf = (id) => { const g = GROUPS.find(([label, ids]) => label && ids[0] === id); return g ? g[0] : null; };
+  let metric = "cpu";
   const cacheV = {};
   const main = document.getElementById("dmain");
   const tabsEl = document.getElementById("dtabs");
@@ -339,31 +346,27 @@
       try { hist = await (await api("/api/dashboard/history?minutes=" + minutes)).json(); } catch (e) { /* keep empty */ }
       const rows = hist.samples, c = d.current, k = d.counts;
       const out = [];
-      const alerts = d.alerts.length ? d.alerts : [{ level: "ok", text: "Everything looks healthy." }];
-      out.push(h("div", { class: "alerts" }, alerts.map((a) => h("div", { class: "alert " + a.level }, h("span", { class: "ai", "aria-hidden": "true" }, { ok: "✓", info: "ℹ" }[a.level] || "⚠"), h("span", {}, a.text)))));
-      out.push(h("div", { class: "dgrid" },
-        meter("CPU", pct(c.cpu), c.load != null ? `load ${c.load}` : "of what this instance may use", c.cpu, spark(rows, "cpu", C.green)),
+      if (d.alerts.length) out.push(h("div", { class: "alerts" }, d.alerts.map((a) => h("div", { class: "alert " + a.level }, h("span", { class: "ai", "aria-hidden": "true" }, a.level === "info" ? "ℹ" : "⚠"), h("span", {}, a.text)))));
+      out.push(h("div", { class: "dgrid ov-meters" },
+        meter("CPU", pct(c.cpu), c.load != null ? `load ${c.load}` : "", c.cpu, spark(rows, "cpu", C.green)),
         meter("Memory", pct(c.mem_pct), c.mem != null ? `${bytes(c.mem)} of ${bytes(c.mem_total)}` : "", c.mem_pct, spark(rows, "mem_pct", C.blue)),
-        meter("Disk", pct(c.disk_pct), c.disk != null ? `${bytes(c.disk)} of ${bytes(c.disk_total)}` : "", c.disk_pct, spark(rows, "disk_pct", C.amber)),
-        meter("Network", c.rx != null ? "↓ " + bytes(c.rx) + "/s" : NA, c.tx != null ? "↑ " + bytes(c.tx) + "/s" : "", null, spark(rows, "rx", C.green))));
-      out.push(h("div", { class: "dgrid small" },
-        meter("Users", `${k.users}`, `${d.users_online} online now`, null),
-        meter("Terminals", `${k.terminals}`, "open shells", null),
-        meter("Jobs", `${k.jobs_running}`, "running", null),
-        meter("Services", `${k.services_running}/${k.services_total}`, "running / defined", null),
-        meter("Exposed apps", `${k.exposures}`, "published ports", null),
-        meter("Uptime", dur(d.server.uptime), `v${d.server.version} · ${d.server.host}`, null)));
-      const range = h("span", {}, [5, 15, 60].map((m) => btn(m + " min", () => { minutes = m; load(); }, m === minutes ? "solid" : "")));
-      out.push(h("div", { class: "tools" }, h("b", {}, "History"), h("span", { class: "sp" }), range));
-      out.push(h("div", { class: "dgrid" },
-        h("div", { class: "card" }, h("h3", {}, "CPU %"), chart(rows, [{ key: "cpu", color: C.green, name: "CPU" }], { max: 100, fmt: (v) => Math.round(v) + "%" })),
-        h("div", { class: "card" }, h("h3", {}, "Memory %"), chart(rows, [{ key: "mem_pct", color: C.blue, name: "Memory" }], { max: 100, fmt: (v) => Math.round(v) + "%" })),
-        h("div", { class: "card" }, h("h3", {}, "Network"), chart(rows, [{ key: "rx", color: C.green, name: "down" }, { key: "tx", color: C.amber, name: "up" }], { fmt: (v) => bytes(v) }),
-          legend([[C.green, "download"], [C.amber, "upload"]])),
-        h("div", { class: "card" }, h("h3", {}, "Activity"), chart(rows, [{ key: "terms", color: C.blue, name: "terminals" }, { key: "jobs", color: C.amber, name: "jobs" }, { key: "svc", color: C.green, name: "services" }], { fmt: (v) => String(Math.round(v)) }),
-          legend([[C.blue, "terminals"], [C.amber, "jobs"], [C.green, "services"]])),
-        h("div", { class: "card" }, h("h3", {}, "Load average"), chart(rows, [{ key: "load", color: C.red, name: "load" }], { fmt: (v) => v.toFixed(1) })),
-        h("div", { class: "card" }, h("h3", {}, "Processes"), chart(rows, [{ key: "procs", color: C.blue, name: "processes" }], { fmt: (v) => String(Math.round(v)) }))));
+        meter("Disk", pct(c.disk_pct), c.disk != null ? `${bytes(c.disk)} of ${bytes(c.disk_total)}` : "", c.disk_pct, spark(rows, "disk_pct", C.amber))));
+      const M = { cpu: ["CPU", [{ key: "cpu", color: C.green, name: "CPU" }], { max: 100, fmt: (v) => Math.round(v) + "%" }],
+        mem: ["Memory", [{ key: "mem_pct", color: C.blue, name: "Memory" }], { max: 100, fmt: (v) => Math.round(v) + "%" }],
+        net: ["Network", [{ key: "rx", color: C.green, name: "download" }, { key: "tx", color: C.amber, name: "upload" }], { fmt: (v) => bytes(v) }] };
+      const [, series, opts] = M[metric];
+      out.push(h("div", { class: "card" },
+        h("div", { class: "ov-tools" },
+          h("span", {}, Object.entries(M).map(([id, m]) => btn(m[0], () => { metric = id; load(); }, id === metric ? "solid" : "ghost"))),
+          h("span", {}, [5, 15, 60].map((m) => btn(m + " min", () => { minutes = m; load(); }, m === minutes ? "solid" : "ghost")))),
+        chart(rows, series, opts), metric === "net" ? legend([[C.green, "download"], [C.amber, "upload"]]) : null));
+      const tile = (id, ico, label, value) => h("button", { type: "button", class: "ov-tile", onclick: () => select(id) }, icon(ico), h("span", {}, label), h("b", {}, value));
+      out.push(h("div", { class: "ov-tiles" },
+        tile("processes", "refresh", "Services running", `${k.services_running}/${k.services_total}`),
+        tile("processes", "list", "Open terminals", `${k.terminals}`),
+        tile("apps", "arrows", "Published apps", `${k.exposures}`),
+        tile("users", "users", "Users online", `${d.users_online}/${k.users}`)));
+      out.push(h("p", { class: "hint" }, `Up ${dur(d.server.uptime)} on ${d.server.host}`));
       return out;
     },
 
@@ -566,7 +569,7 @@
           h("div", { class: "s" }, `of ${bytes(st.cache_limit)} cache`), h("div", { class: "meter " + level(cachePct) }, h("i", { style: `width:${cachePct}%` }))),
         h("div", { class: "tile" }, h("div", { class: "k" }, "Not on disk"), h("div", { class: "v" }, String(st.placeholders)), h("div", { class: "s" }, st.placeholders ? bytes(st.placeholder_bytes) + " fetched when opened" : "big files appear here")));
       const statusBlock = h("div", { style: "display:flex;flex-direction:column;gap:12px" },
-        h("div", { class: "page-head" }, h("h2", {}, "Repo storage"), h("p", {}, "Keep your files in Google Drive, Dropbox, GitHub and more, instead of only on this host's disk.")), hero, tiles);
+        h("div", { class: "page-head" }, h("h2", {}, "Storage"), h("p", {}, "Keep your files in Google Drive, Dropbox, GitHub and more, instead of only on this host's disk.")), hero, tiles);
 
       if (!cacheV.repo) {
         const mk = (type, val, ph) => h("input", { type, value: val || "", placeholder: ph || "", autocomplete: type === "password" ? "new-password" : "off", spellcheck: "false", autocapitalize: "none" });
@@ -723,7 +726,7 @@
           for (const [env, [el, secret]] of Object.entries(inputs)) if (!secret || el.value) values[env] = el.value.trim();
           delete cacheV.repo; await act({ action: "repo.remote", values });
         };
-        const backupTo = h("select", { "aria-label": "Back up to" }, [["auto", "Git repo / folder (default)"], ["s3", "S3"], ["webdav", "WebDAV"], ["cloud", "Cloud account"], ["folder", "Folder"]].map(([v, l]) => h("option", { value: v }, l)));
+        const backupTo = h("select", { "aria-label": "Back up to" }, [["auto", "Git repo / folder (default)"], ["s3", "S3"], ["webdav", "WebDAV"], ["cloud", "Cloud account"], ["folder", "Folder"]].map(([v, l]) => { const off = v !== "auto" && !(d.backup_ready || {})[v]; return h("option", { value: v, disabled: off }, off ? l + " (not set up)" : l); }));
         backupTo.value = (S.RCONSOLE_BACKUP_TO && S.RCONSOLE_BACKUP_TO.value) || "auto";
         backupTo.addEventListener("change", () => { delete cacheV.repo; act({ action: "repo.remote", values: { RCONSOLE_BACKUP_TO: backupTo.value } }); });
         const remote = h("div", { class: "card" }, h("h3", {}, "Cloud and other storage"),
@@ -1316,8 +1319,8 @@
     main.replaceChildren(h("div", { class: "muted" }, "loading…"));
     load();
   }
-  for (const [id, label, ico] of TABS) tabsEl.append(h("button", { type: "button", role: "tab", "data-tab": id, onclick: () => select(id) },
-    h("span", { class: "ti", "aria-hidden": "true" }, icon(ico)), h("span", { class: "tl" }, label)));
+  for (const [id, label, ico] of TABS) tabsEl.append(...present(groupOf(id) ? h("span", { class: "nav-group", role: "presentation" }, groupOf(id)) : null, h("button", { type: "button", role: "tab", "data-tab": id, onclick: () => select(id) },
+    h("span", { class: "ti", "aria-hidden": "true" }, icon(ico)), h("span", { class: "tl" }, label))));
 
   // Phones: a menu button in the header opens a drawer with every page (the tab strip is for wide screens).
   const header = document.getElementById("dh");
@@ -1334,7 +1337,7 @@
     const nav = h("nav", { class: "drawer", role: "dialog", "aria-modal": "true", "aria-label": "Dashboard menu" },
       h("div", { class: "drawer-head" }, h("span", { class: "drawer-title" }, "Dashboard"), h("button", { type: "button", class: "b ghost", "aria-label": "Close menu", onclick: close }, icon("x"))),
       h("a", { class: "drawer-back", href: "/console", onclick: backToConsole }, icon("back"), h("span", {}, "Back to the console"), h("small", {}, "Your terminal, as you left it")),
-      h("div", { class: "drawer-list" }, TABS.map((t) => h("button", { type: "button", class: t[0] === tab ? "on" : "", "aria-current": t[0] === tab ? "page" : null, onclick: () => go(t[0]) }, icon(t[2]), t[1]))),
+      h("div", { class: "drawer-list" }, TABS.flatMap((t) => [groupOf(t[0]) ? h("span", { class: "nav-group" }, groupOf(t[0])) : null, h("button", { type: "button", class: t[0] === tab ? "on" : "", "aria-current": t[0] === tab ? "page" : null, onclick: () => go(t[0]) }, icon(t[2]), t[1])])),
       h("div", { class: "drawer-foot" }, h("p", { class: "hint" }, `Signed in as ${window.RCONSOLE_USER || ""}`)));
     bg.append(nav);
     bg.addEventListener("mousedown", (e) => { if (e.target === bg) close(); });

@@ -315,3 +315,17 @@ input.tokenbox { width: 100%; box-sizing: border-box; min-height: var(--ctl); ma
 
 /* multi-line boxes */
 .field textarea{width:100%;box-sizing:border-box;padding:10px 12px;border:1px solid rgba(128,128,128,.35);border-radius:10px;background:transparent;color:inherit;font-size:13px;resize:vertical}
+
+/* v1.9.0: grouped menu and a calmer overview */
+.nav-group { display: block; padding: 16px 12px 5px; font-size: 12px; font-weight: 600; color: var(--text-3); flex: none; }
+@media (max-width: 960px) { #dtabs .nav-group { display: none; } }
+@media (min-width: 961px) { #dtabs button.on { box-shadow: inset 3px 0 0 var(--accent); } }
+.dgrid.ov-meters { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.ov-tools { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--sp-3); margin-bottom: var(--sp-4); }
+.ov-tools > span { display: inline-flex; gap: 4px; }
+.ov-tiles { display: grid; gap: var(--sp-4); grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); }
+.ov-tile { display: grid; justify-items: start; gap: 6px; padding: var(--sp-4); background: var(--s2); border: 1px solid var(--line); border-radius: var(--r-md); color: var(--text-2); font: inherit; text-align: left; cursor: pointer; }
+.ov-tile b { font-size: 26px; color: var(--text); font-variant-numeric: tabular-nums; }
+.ov-tile .ico { color: var(--accent); }
+@media (hover: hover) { .ov-tile:hover { border-color: var(--line-strong); background: var(--s3); } }
+@media (max-width: 720px) { .dgrid.ov-meters { grid-template-columns: 1fr; } .ov-tiles { grid-template-columns: 1fr 1fr; gap: var(--sp-3); } }

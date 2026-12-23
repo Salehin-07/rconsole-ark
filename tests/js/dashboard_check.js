@@ -33,7 +33,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
   const dlgBtn = (i) => { const b = d.querySelectorAll(".dlg .d-actions button"); return b[i < 0 ? b.length + i : i]; };
   check("all thirteen admin tabs exist, and the header has a menu button for phones", d.querySelectorAll("#dtabs [data-tab]").length === 13 && !!d.querySelector("#dh .dh-menu"));
-  check("overview shows meters and charts", /CPU/.test(text()) && /Memory/.test(text()) && d.querySelectorAll("svg.chart").length >= 6);
+  check("overview shows meters and charts", /CPU/.test(text()) && /Memory/.test(text()) && d.querySelectorAll("svg.chart").length >= 1);
   check("overview charts draw lines", d.querySelectorAll("svg.chart path").length > 0);
 
   check("overview: no element mixes the stat-card class with the progress-bar class (v1.5.2 collision)", d.querySelectorAll(".card.meter").length === 0);

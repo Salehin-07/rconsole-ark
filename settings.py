@@ -172,7 +172,7 @@ SETTINGS = [
     _I("RCONSOLE_CLUSTER_FILES_MAX_MB", "cluster", "Largest file copied (MB)", "CLUSTER_FILES_MAX_MB", 128, 1, 100000),
     # ---- backup
     _S("RCONSOLE_BACKUP_URL", "backup", "Backup repo URL", "BACKUP_URL",
-       help="A PRIVATE git repository. Repo storage uses the same repository.",
+       help="A PRIVATE git repository. Storage uses the same repository.",
        placeholder="https://github.com/you/rconsole-data.git"),
     _K("RCONSOLE_BACKUP_TOKEN", "backup", "Repo token", "BACKUP_TOKEN",
        help="Token with Contents: read and write on that repository."),

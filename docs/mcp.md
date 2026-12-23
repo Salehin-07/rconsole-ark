@@ -3,11 +3,11 @@
 Rconsole can act as an [MCP](https://modelcontextprotocol.io) server. Claude Code, OpenCode, Codex and any other MCP
 client can then work **inside your Rconsole**: run commands, read, write, edit and search files and, if you allow it,
 use Rconsole's own commands (`service`, `expose`, `vm`). You decide who gets in, what they may do, and you see
-everything in **Dashboard → AI agents (MCP)**.
+everything in **Dashboard → MCP**.
 
 ## Set it up in two minutes
 
-1. Switch it on: **Dashboard → AI agents (MCP) → MCP server**, or `sudo mcp on`, or `RCONSOLE_MCP=1`.
+1. Switch it on: **Dashboard → MCP → MCP server**, or `sudo mcp on`, or `RCONSOLE_MCP=1`.
    While it is off, `/mcp` answers 404 like any unknown page.
 2. Make a token: **New token**, or `sudo mcp new laptop --user agent --preset full`. The secret
    (`rcm_xxxxxxxx.…`) is shown **once**. Only a hash is stored.
@@ -45,7 +45,7 @@ while MCP is on, `RCONSOLE_MCP_OAUTH`). You do not make a token:
    `https://<your-rconsole>/mcp`. Leave any "OAuth client ID / secret" fields empty (clients register themselves).
 2. Claude opens an Rconsole page. Enter your **username and password**, choose what it may do
    (preset and approvals; the default is *full* with *ask before changes*) and press **Allow**.
-3. Claude is sent back and the connector is live. In **Dashboard → AI agents (MCP)** it appears as a token named
+3. Claude is sent back and the connector is live. In **Dashboard → MCP** it appears as a token named
    `Claude oauth` that you can edit, turn off or revoke like any other.
 
 How it behaves:

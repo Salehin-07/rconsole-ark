@@ -3,6 +3,19 @@
 All notable changes. The format follows [Keep a Changelog](https://keepachangelog.com/); versions follow
 [Semantic Versioning](https://semver.org/).
 
+## 1.9.0 — 2026-12-23
+
+### Added
+- The sidebar and phone menu are grouped: Workloads, Data, AI and Manage.
+- Overview shortcuts to services, terminals, published apps and users.
+
+### Changed
+- Overview shows CPU, memory, disk and one switchable chart.
+- "Repo storage" is now "Storage" and "AI agents (MCP)" is now "MCP".
+
+### Fixed
+- A backup destination that is not set up can no longer be chosen.
+
 ## 1.8.0 — 2026-12-22
 
 ### Added

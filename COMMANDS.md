@@ -125,7 +125,7 @@ history
 Prints your username.
 
 ### `version`
-Prints the rconsole version, e.g. `rconsole 1.8.0` (also in the first line of `help` and at `/healthz`).
+Prints the rconsole version, e.g. `rconsole 1.9.0` (also in the first line of `help` and at `/healthz`).
 `rconsole version` prints more (where it is installed, the last update).
 
 ### `cd`
@@ -573,7 +573,7 @@ period (seconds, minimum 60).
 Keeps your **files** in the private GitHub repo (the one used for backups) and uses the host's disk only as a
 cache, so a small or disposable disk is never the limit. Files over the piece size (default 50 MB; GitHub refuses
 over 100 MB) are cut into pieces and joined again when you open them. Switch it on in the dashboard
-(**Repo storage**), or with `RCONSOLE_STORAGE=github`.
+(**Storage**), or with `RCONSOLE_STORAGE=github`.
 ```text
 storage                    # where your files live, how full the cache is, last sync / errors
 storage get <path>...      # bring placeholder files (or whole folders) back to this disk now
@@ -767,7 +767,7 @@ are allowed. The agent knows it runs inside Rconsole and where (host or VM, work
 [docs/ai-agent.md](docs/ai-agent.md) for modes, tools, skills and safety.
 
 ### `mcp`
-🔒 Lets outside AI agents (Claude Code, Claude Desktop through `mcp-remote`, OpenCode, Codex, any MCP client) run commands and edit files here through a **token you control**. Everything is also in **Dashboard → AI agents (MCP)**; guide: `docs/mcp.md`.
+🔒 Lets outside AI agents (Claude Code, Claude Desktop through `mcp-remote`, OpenCode, Codex, any MCP client) run commands and edit files here through a **token you control**. Everything is also in **Dashboard → MCP**; guide: `docs/mcp.md`.
 ```text
 sudo mcp on | off              # switch the MCP server on/off (off: /mcp answers 404)
 sudo mcp new <name> [--user U] [--preset read|edit|full] [--approval off|exec|all] [--days 1|7|30|90|365|0]

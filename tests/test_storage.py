@@ -503,3 +503,11 @@ class StorageCommandTests(DashBase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class BackupDestinationTests(unittest.TestCase):
+    def test_unconfigured_destination_is_refused(self):
+        import dashboard
+        ok, msg, _ = dashboard._perform_settings("ark", "repo.remote", {"values": {"RCONSOLE_BACKUP_TO": "s3"}})
+        self.assertFalse(ok)
+        self.assertIn("not set up", msg)

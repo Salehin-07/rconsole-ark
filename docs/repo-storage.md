@@ -2,7 +2,7 @@
 
 Free hosts give you a small disk that is wiped on every deploy. With **repo storage** your files live in your private
 GitHub repository and the host's disk only **caches** them. Once the repository, token and passphrase are set it is used automatically (a `host` choice always wins); you can also switch it
-in the dashboard (**Repo storage**) or with `RCONSOLE_STORAGE`.
+in the dashboard (**Storage**) or with `RCONSOLE_STORAGE`.
 
 ## What is stored
 
@@ -41,7 +41,7 @@ in the dashboard (**Repo storage**) or with `RCONSOLE_STORAGE`.
 ## Setting it up
 
 1. Create a **private** repository and a token with *Contents: read and write* on it.
-2. Dashboard → **Repo storage** → enter the URL, token and passphrase → **Save** → **Test connection**.
+2. Dashboard → **Storage** → enter the URL, token and passphrase → **Save** → **Test connection**.
 3. Choose **GitHub repo** → **Apply** (it is already the default once the URL, token and passphrase are saved, unless you chose the host explicitly). The first upload runs in the background (watch the status card).
 
 The same repository is used by [backups](backup.md) on another branch (`rconsole-backup`; storage uses
