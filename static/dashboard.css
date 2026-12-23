@@ -313,5 +313,5 @@ input.tokenbox { width: 100%; box-sizing: border-box; min-height: var(--ctl); ma
 .row-actions { display: flex; gap: var(--sp-2); flex-wrap: wrap; }
 .snips { display: flex; flex-direction: column; gap: var(--sp-2); }
 
-/* pasted rclone config */
+/* multi-line boxes */
 .field textarea{width:100%;box-sizing:border-box;padding:10px 12px;border:1px solid rgba(128,128,128,.35);border-radius:10px;background:transparent;color:inherit;font-size:13px;resize:vertical}

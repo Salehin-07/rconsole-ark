@@ -10,7 +10,6 @@ import _pathfix  # noqa: F401  (first: makes dependencies installed by `rconsole
 import functools
 import gzip
 import logging
-import html
 import os
 import posixpath
 import re
@@ -496,11 +495,7 @@ def console_page():
     sess = state.get_session(session["username"])
     theme = sess.get("theme", state.DEFAULT_THEME) if sess else state.DEFAULT_THEME
     # Cache-bust static assets so the browser always picks up new JS/CSS.
-    js_path = os.path.join(os.path.dirname(__file__), "static", "console.js")
-    try:
-        cache_v = int(os.path.getmtime(js_path))
-    except OSError:
-        cache_v = 1
+    cache_v = _static_version()
     # The Dashboard link is only rendered for admins: everyone else never even receives it.
     return render_template(
         "console.html", username=session["username"], theme=theme, cache_v=cache_v,
@@ -605,10 +600,7 @@ def dashboard_page():
     who = _dash_who()
     if not who:
         abort(404)                       # do not reveal that the page exists
-    try:
-        cache_v = int(os.path.getmtime(os.path.join(os.path.dirname(__file__), "static", "dashboard.js")))
-    except OSError:
-        cache_v = 1
+    cache_v = _static_version()
     sess = state.get_session(who)
     theme = sess.get("theme", state.DEFAULT_THEME) if sess else state.DEFAULT_THEME
     resp = Response(render_template("dashboard.html", username=who, theme=theme, cache_v=cache_v,
@@ -696,40 +688,20 @@ def api_cloud():
         return _json_error("admins only", 403)
     data = request.get_json(silent=True) or {}
     step, service = str(data.get("step") or ""), str(data.get("service") or "")
-    base = config.PUBLIC_URL or request.url_root
     try:
         if step == "info":
-            return {"ok": True, "services": cloudconnect.catalogue(), "redirect_uri": cloudconnect.redirect_uri(base)}
-        if step == "redirect":
-            url = cloudconnect.start_redirect(service, data.get("client_id"), data.get("client_secret"), base, who)
-            return {"ok": True, "url": url}
-        if step == "paste-start":
-            return {"ok": True, "url": cloudconnect.start_paste(service, who)}
-        if step == "paste-finish":
-            return {"ok": True, "message": cloudconnect.finish_paste(data.get("address"), who)}
-        if step == "form":
-            return {"ok": True, "message": cloudconnect.connect_form(service, data.get("fields"), who)}
+            return {"ok": True, "services": cloudconnect.catalogue()}
+        if step == "start":
+            answer = cloudconnect.start(service, who, data.get("client_id"), data.get("client_secret"))
+            return {"ok": True, **answer}
+        if step == "finish":
+            message = cloudconnect.finish(service, who, data.get("code"))
+            return {"ok": True, "waiting": True} if message is None else {"ok": True, "message": message}
         if step == "env":
             return {"ok": True, "env": cloudconnect.env_lines()}
         return _json_error("unknown step", 400)
     except (cloudconnect.ConnectError, objstore.ObjError) as e:
         return {"ok": False, "message": str(e)}
-
-
-@app.get("/connect/callback")
-def cloud_callback():
-    """Where a provider sends the browser after sign-in (the session cookie is Lax, so it comes along)."""
-    who = _dash_admin()
-    if not who:
-        return _json_error("admins only: sign in to Rconsole in this browser, then connect again", 403)
-    try:
-        message = cloudconnect.finish_redirect(request.args.get("state"), request.args.get("code"), who)
-    except (cloudconnect.ConnectError, objstore.ObjError) as e:
-        message = f"Not connected: {e}"
-    page = ('<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">'
-            '<title>Rconsole</title><body style="font-family:system-ui;padding:32px">'
-            f'<p>{html.escape(message)}</p><p><a href="/dashboard#repo">Back to the dashboard</a></p>')
-    return page, 200, {"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"}
 
 
 @app.post("/api/dashboard/action")

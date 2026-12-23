@@ -1,295 +1,171 @@
-"""Connect a cloud account from the dashboard, with nothing installed on your own device.
+"""Connect Google Drive, Dropbox or OneDrive from the dashboard, without a redirect address.
 
-Three ways, all ending in an rclone config that this server writes itself:
-
-* ``redirect``  your own OAuth app (required for Google Drive): the provider sends the browser straight back to
-                ``<this site>/connect/callback``;
-* ``paste``     the provider app built into rclone (Dropbox, OneDrive, Box, pCloud, Yandex): after signing in the
-                browser shows a page that cannot load, and you paste its address back into the dashboard;
-* ``form``      services that take a password or key (Mega, SFTP, FTP, Azure Blob).
+Google and Microsoft use the OAuth device flow (show a short code, the person enters it on the provider's page, we
+poll). Dropbox uses PKCE: its page shows a code that is pasted back. Both work on any install and from any device.
 """
 import base64
+import hashlib
 import json
-import os
 import secrets
-import subprocess
 import threading
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
 
+import cloudapps
 import config
 import objstore
 
-LIFETIME = 600                          # seconds a sign-in may take
-LOCAL = "http://127.0.0.1:53682/"       # where `rclone authorize` listens
-REMOTE = "rc"
-
-OAUTH = {
-    "drive": {"auth": "https://accounts.google.com/o/oauth2/v2/auth", "token": "https://oauth2.googleapis.com/token",
-              "scope": "https://www.googleapis.com/auth/drive.file",   # only files Rconsole itself creates
-              "extra": {"access_type": "offline", "prompt": "consent"}, "config": {"scope": "drive.file"}},
-    "dropbox": {"auth": "https://www.dropbox.com/oauth2/authorize", "token": "https://api.dropboxapi.com/oauth2/token",
-                "extra": {"token_access_type": "offline"}},
-    "onedrive": {"auth": "https://login.microsoftonline.com/common/oauth2/v2.0/authorize",
-                 "token": "https://login.microsoftonline.com/common/oauth2/v2.0/token",
-                 "scope": "Files.ReadWrite offline_access User.Read"},
+LIFETIME = 900
+# service -> (setting for the app ID, setting for the secret or None, device-code address, scope)
+SERVICES = {
+    "gdrive": ("GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "https://oauth2.googleapis.com/device/code",
+               "https://www.googleapis.com/auth/drive.file"),
+    "dropbox": ("DROPBOX_APP_KEY", None, None, None),
+    "onedrive": ("ONEDRIVE_CLIENT_ID", None, "https://login.microsoftonline.com/common/oauth2/v2.0/devicecode",
+                 "Files.ReadWrite offline_access"),
 }
-PASTE = ("dropbox", "onedrive", "box", "pcloud", "yandex")
-# field name -> (label, secret, default)
-FORMS = {
-    "mega": {"user": ("Email", False, ""), "pass": ("Password", True, "")},
-    "sftp": {"host": ("Server", False, ""), "port": ("Port", False, "22"), "user": ("User", False, ""),
-             "pass": ("Password", True, "")},
-    "ftp": {"host": ("Server", False, ""), "port": ("Port", False, "21"), "user": ("User", False, ""),
-            "pass": ("Password", True, ""), "explicit_tls": ("Use TLS (true or false)", False, "true")},
-    "azureblob": {"account": ("Account name", False, ""), "key": ("Access key", True, ""),
-                  "container": ("Container", False, "")},
+HELP = {
+    "gdrive": ("https://console.cloud.google.com/apis/credentials",
+               "Enable the Drive API, publish the consent screen, create a client of type “TVs and Limited Input devices”."),
+    "dropbox": ("https://www.dropbox.com/developers/apps",
+                "Create a scoped app with file read and write permission; copy its App key."),
+    "onedrive": ("https://entra.microsoft.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade",
+                 "Register an app, turn on “Allow public client flows”; copy its Application ID."),
 }
-LABELS = {"drive": "Google Drive", "dropbox": "Dropbox", "onedrive": "OneDrive", "box": "Box", "pcloud": "pCloud",
-          "yandex": "Yandex Disk", "mega": "Mega", "sftp": "SFTP server", "ftp": "FTP server",
-          "azureblob": "Azure Blob"}
 
 _lock = threading.Lock()
-_flows = {}                             # state -> redirect flow
-_paste = {}                             # the single `rclone authorize` in progress
+_flows = {}                             # (admin, service) -> flow
 
 
 class ConnectError(Exception):
     pass
 
 
+def _app(service):
+    id_name, secret_name = SERVICES[service][:2]
+    client_id = getattr(config, id_name) or getattr(cloudapps, "DEFAULT_" + id_name)
+    secret = (getattr(config, secret_name) or getattr(cloudapps, "DEFAULT_" + secret_name)) if secret_name else ""
+    return client_id, secret
+
+
 def catalogue():
-    return [{"id": k, "label": v, "own": k in OAUTH, "paste": k in PASTE,
-             "fields": [{"name": n, "label": f[0], "secret": f[1], "default": f[2]} for n, f in FORMS.get(k, {}).items()]}
-            for k, v in LABELS.items()]
+    out = []
+    for service, spec in SERVICES.items():
+        client_id, secret = _app(service)
+        ready = bool(client_id and (secret or not spec[1]))
+        need = [] if ready else ["client_id"] + (["client_secret"] if spec[1] else [])
+        out.append({"id": service, "label": objstore.CLOUDS[service], "need": need,
+                    "help_url": HELP[service][0], "help": HELP[service][1]})
+    return out
 
 
-def redirect_uri(base):
-    return base.rstrip("/") + "/connect/callback"
-
-
-# ------------------------------------------------------------------ redirect (your own app)
-def start_redirect(provider, client_id, client_secret, base, actor):
-    spec = OAUTH.get(provider)
-    client_id, client_secret = (client_id or "").strip(), (client_secret or "").strip()
-    if not spec or not client_id or not client_secret:
-        raise ConnectError("enter the client ID and client secret of your app")
-    state = secrets.token_urlsafe(32)
-    query = {"client_id": client_id, "redirect_uri": redirect_uri(base), "response_type": "code", "state": state,
-             **spec.get("extra", {})}
-    if spec.get("scope"):
-        query["scope"] = spec["scope"]
-    with _lock:
-        for k in [k for k, f in _flows.items() if f["until"] < time.time()]:
-            del _flows[k]
-        _flows[state] = {"provider": provider, "id": client_id, "secret": client_secret, "actor": actor,
-                         "uri": query["redirect_uri"], "until": time.time() + LIFETIME}
-    return spec["auth"] + "?" + urllib.parse.urlencode(query)
-
-
-def _http_json(url, data=None, headers=None):
-    req = urllib.request.Request(url, data=urllib.parse.urlencode(data).encode() if data else None,
-                                 headers=headers or {})
+def _post(url, form):
+    """``(parsed JSON, True)`` on success, ``(error body, False)`` when the provider says no."""
     try:
-        with urllib.request.urlopen(req, timeout=30) as r:
-            return json.load(r)
+        with urllib.request.urlopen(urllib.request.Request(url, data=urllib.parse.urlencode(form).encode()),
+                                    timeout=30) as r:
+            return json.load(r), True
     except urllib.error.HTTPError as e:
         try:
-            body = json.load(e)
-            why = body.get("error_description") or body.get("error")
-        except (ValueError, AttributeError):
-            why = None
-        raise ConnectError(f"the provider refused: {why or e.code}") from None
+            return json.load(e), False
+        except ValueError:
+            return {"error": str(e.code)}, False
     except (OSError, ValueError) as e:
         raise ConnectError(f"could not reach the provider: {e}") from None
 
 
-def finish_redirect(state, code, actor):
-    with _lock:
-        flow = _flows.get(state or "")
-        if not flow or flow["until"] < time.time() or flow["actor"] != actor:
-            raise ConnectError("this sign-in expired or was not started by you; start it again")
-        del _flows[state]                                    # one use
-    if not code:
-        raise ConnectError("the sign-in was cancelled")
-    spec = OAUTH[flow["provider"]]
-    got = _http_json(spec["token"], {"code": code, "client_id": flow["id"], "client_secret": flow["secret"],
-                                     "redirect_uri": flow["uri"], "grant_type": "authorization_code"})
-    if not got.get("access_token") or not got.get("refresh_token"):
-        raise ConnectError("no long-term access was granted; remove the app from your account and try again")
-    expiry = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + int(got.get("expires_in") or 3600)))
-    token = {"access_token": got["access_token"], "token_type": got.get("token_type", "Bearer"),
-             "refresh_token": got["refresh_token"], "expiry": expiry}
-    values = {"client_id": flow["id"], "client_secret": flow["secret"], **spec.get("config", {})}
-    return _save_token(flow["provider"], token, values, actor)
+def _why(body):
+    return str(body.get("error_description") or body.get("error_summary") or body.get("error") or "refused")[:200]
 
 
-# ------------------------------------------------------------------ paste back (rclone's own app)
-def _stop_paste():
-    proc = _paste.pop("proc", None)
-    if proc and proc.poll() is None:
-        proc.kill()
-    _paste.clear()
-
-
-def start_paste(provider, actor):
-    if provider not in PASTE:
-        raise ConnectError("this service needs your own app")
-    env = {k: v for k, v in os.environ.items() if k not in config.SECRET_ENV_VARS and not k.startswith("RCLONE_")}
-    env["RCLONE_CONFIG"] = os.devnull
-    with _lock:
-        _stop_paste()
-        try:
-            proc = subprocess.Popen([objstore.rclone_binary(), "authorize", provider, "--auth-no-open-browser"], env=env,
-                                    stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-        except (OSError, objstore.ObjError) as e:
-            raise ConnectError(str(e)) from None
-        lines, ready = [], threading.Event()
-
-        def pump():
-            for line in proc.stdout:
-                lines.append(line)
-                if LOCAL + "auth?" in line:
-                    ready.set()
-            ready.set()
-
-        reader = threading.Thread(target=pump, daemon=True)
-        reader.start()
-        timer = threading.Timer(LIFETIME, proc.kill)
-        timer.daemon = True
-        timer.start()
-        ready.wait(30)
-        link = next((w for line in lines for w in line.split() if w.startswith(LOCAL + "auth?")), None)
-        if not link:
-            proc.kill()
-            raise ConnectError("the sign-in helper did not start: " + "".join(lines)[-200:].strip())
-        _paste.update(proc=proc, lines=lines, reader=reader, provider=provider, actor=actor)
-        return _provider_url(link)
-
-
-class _NoRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, *args):
-        return None
-
-
-def _local_get(url):
-    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect())
-    try:
-        with opener.open(url, timeout=60) as r:
-            return r.status, r.headers
-    except urllib.error.HTTPError as e:
-        return e.code, e.headers
-    except OSError as e:
-        raise ConnectError(f"the sign-in helper is not answering: {e}") from None
-
-
-def _provider_url(local_link):
-    """rclone's link only works on this machine; hand out the address it redirects to."""
-    status, headers = _local_get(local_link)
-    target = headers.get("Location", "")
-    if status not in (302, 303, 307) or not target.startswith("https://"):
-        raise ConnectError("the sign-in helper gave no sign-in address")
-    return target
-
-
-def parse_token(output):
-    body = output.partition("--->")[2].partition("<---")[0].strip()
-    if not body:
-        return None
-    try:
-        if not body.startswith("{"):                     # newer rclone: a base64 blob
-            body = base64.urlsafe_b64decode(body + "=" * (-len(body) % 4)).decode()
-        data = json.loads(body)
-        if "token" in data:
-            data = json.loads(data["token"])
-    except (ValueError, TypeError):
-        return None
-    return data if data.get("access_token") else None
-
-
-def finish_paste(address, actor):
-    with _lock:
-        proc = _paste.get("proc")
-        if not proc or proc.poll() is not None or _paste.get("actor") != actor:
-            raise ConnectError("this sign-in expired; start it again")
-        u = urllib.parse.urlsplit((address or "").strip())
-        query = urllib.parse.parse_qs(u.query)
-        if u.hostname not in ("127.0.0.1", "localhost") or u.port != 53682 or not (query.get("code") and query.get("state")):
-            raise ConnectError("paste the whole address of the page that failed to load (it starts with http://127.0.0.1:53682/)")
-        _local_get(LOCAL + "?" + u.query)                # only the query is used: nothing else is fetched
-        try:
-            proc.wait(60)
-        except subprocess.TimeoutExpired:
-            raise ConnectError("the provider did not finish the sign-in") from None
-        _paste["reader"].join(5)
-        provider, token = _paste["provider"], parse_token("".join(_paste["lines"]))
-        _stop_paste()
-    if not token:
-        raise ConnectError("the sign-in failed; start it again")
-    return _save_token(provider, token, {}, actor)
-
-
-# ------------------------------------------------------------------ password / key services
-def connect_form(provider, fields, actor):
-    spec = FORMS.get(provider)
-    if not spec or not isinstance(fields, dict):
+def start(service, actor, client_id="", client_secret=""):
+    if service not in SERVICES:
         raise ConnectError("unknown service")
-    values, folder = {}, "rconsole"
-    for name, (label, secret, default) in spec.items():
-        v = str(fields.get(name) or default).strip()
-        if not v or "\n" in v or "\r" in v:
-            raise ConnectError(f"{label} is required")
-        if name == "container":
-            folder = v.strip("/") + "/rconsole"
-            continue
-        values[name] = _obscure(v) if name == "pass" else v
-    return _save(provider, values, actor, folder)
+    client_id, client_secret = (client_id or "").strip(), (client_secret or "").strip()
+    if client_id:                        # typed into the boxes: remember them
+        import settings
+        id_name, secret_name = SERVICES[service][:2]
+        values = {"RCONSOLE_" + id_name: client_id}
+        if secret_name and client_secret:
+            values["RCONSOLE_" + secret_name] = client_secret
+        ok, msg = settings.set_values(values, actor)[:2]
+        if not ok:
+            raise ConnectError(msg)
+    client_id, client_secret = _app(service)
+    _, secret_name, device_url, scope = SERVICES[service]
+    if not client_id or (secret_name and not client_secret):
+        raise ConnectError("fill in the app details first")
+    flow = {"id": client_id, "secret": client_secret, "until": time.time() + LIFETIME}
+    if device_url:
+        got, ok = _post(device_url, {"client_id": client_id, "scope": scope})
+        if not ok or not got.get("device_code"):
+            raise ConnectError(f"the provider refused: {_why(got)}")
+        flow.update(device=got["device_code"], until=time.time() + int(got.get("expires_in") or LIFETIME))
+        answer = {"type": "device", "code": got["user_code"], "interval": max(int(got.get("interval") or 5), 5),
+                  "url": got.get("verification_url") or got.get("verification_uri")}
+    else:
+        flow["verifier"] = secrets.token_urlsafe(48)
+        challenge = base64.urlsafe_b64encode(hashlib.sha256(flow["verifier"].encode()).digest()).decode().rstrip("=")
+        answer = {"type": "paste", "url": "https://www.dropbox.com/oauth2/authorize?" + urllib.parse.urlencode({
+            "client_id": client_id, "response_type": "code", "token_access_type": "offline",
+            "code_challenge": challenge, "code_challenge_method": "S256"})}
+    with _lock:
+        _flows[(actor, service)] = flow
+    return answer
 
 
-def _obscure(password):
-    r = subprocess.run([objstore.rclone_binary(), "obscure", "-"], input=password, capture_output=True, text=True,
-                       timeout=30, env={**os.environ, "RCLONE_CONFIG": os.devnull})
-    if r.returncode:
-        raise ConnectError("could not prepare the password")
-    return r.stdout.strip()
+def _flow(service, actor):
+    with _lock:
+        flow = _flows.get((actor, service))
+    if not flow or flow["until"] < time.time():
+        raise ConnectError("this sign-in expired; tap Connect again")
+    return flow
 
 
-# ------------------------------------------------------------------ saving
-def _save_token(provider, token, values, actor):
-    values = dict(values, token=json.dumps(token, separators=(",", ":")))
-    if provider == "onedrive":
-        drive = _http_json("https://graph.microsoft.com/v1.0/me/drive",
-                           headers={"Authorization": "Bearer " + token["access_token"]})
-        values.update(drive_id=drive.get("id", ""), drive_type=drive.get("driveType", "personal"))
-    return _save(provider, values, actor, "rconsole")
+def finish(service, actor, code=""):
+    """Device flow: one poll (``None`` = still waiting). Dropbox: exchange the pasted code."""
+    flow = _flow(service, actor)
+    form = {"client_id": flow["id"]}
+    if flow["secret"]:
+        form["client_secret"] = flow["secret"]
+    if "device" in flow:
+        form.update(device_code=flow["device"], grant_type="urn:ietf:params:oauth:grant-type:device_code")
+    else:
+        if not (code or "").strip():
+            raise ConnectError("paste the code first")
+        form.update(code=code.strip(), code_verifier=flow["verifier"], grant_type="authorization_code")
+    got, ok = _post(objstore.TOKEN_URLS[service], form)
+    if not ok:
+        if "device" in flow and got.get("error") in ("authorization_pending", "slow_down"):
+            return None
+        raise ConnectError(f"not connected: {_why(got)}")
+    if not got.get("refresh_token"):
+        raise ConnectError("no long-term access was granted; try again")
+    with _lock:
+        _flows.pop((actor, service), None)
+    return _save({"service": service, "client_id": flow["id"], "client_secret": flow["secret"],
+                  "refresh_token": got["refresh_token"]}, actor)
 
 
-def _save(provider, values, actor, folder):
+def _save(account, actor):
     import gitstore
     import settings
-    if not gitstore.release_remote("rclone"):
+    if not gitstore.release_remote("cloud"):
         raise ConnectError("some files are only in the currently connected account and could not be fetched; "
                            "nothing was changed")
-    text = f"[{REMOTE}]\ntype = {provider}\n" + "".join(f"{k} = {v}\n" for k, v in values.items())
-    ok, msg = settings.set_values({"RCONSOLE_RCLONE_CONFIG": text, "RCONSOLE_RCLONE_REMOTE": f"{REMOTE}:{folder}"},
-                                  actor)[:2]
+    ok, msg = settings.set_values({"RCONSOLE_CLOUD_ACCOUNT": objstore.pack_account(account)}, actor)[:2]
     if not ok:
         raise ConnectError(msg)
-    ok, msg = objstore.selftest("rclone")
+    ok, msg = objstore.selftest("cloud")
     if not ok:
         raise ConnectError(f"signed in, but the storage test failed: {msg}")
-    return f"{LABELS[provider]} is connected"
+    return f"{objstore.CLOUDS[account['service']]} is connected"
 
 
 def env_lines():
-    """The settings as environment variables, for hosts whose disk is wiped on every deploy."""
-    if not config.RCLONE_CONFIG_TEXT:
+    """For hosts whose disk is wiped on every deploy."""
+    if not config.CLOUD_ACCOUNT:
         raise ConnectError("nothing is connected")
-    conf = config.RCLONE_CONFIG_TEXT
-    live = config.DATA_DIR / "rclone" / "rclone.conf"       # may hold a newer token than the saved setting
-    if live.is_file():
-        conf = live.read_text(encoding="utf-8")
-    return (f"RCONSOLE_RCLONE_REMOTE={config.RCLONE_REMOTE}\n"
-            f"RCONSOLE_RCLONE_CONFIG={base64.b64encode(objstore.parse_rclone_config(conf).encode()).decode()}")
+    return f"RCONSOLE_CLOUD_ACCOUNT={config.CLOUD_ACCOUNT}"

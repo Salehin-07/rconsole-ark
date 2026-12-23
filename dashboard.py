@@ -854,7 +854,7 @@ def _repo_view():
                      "backup_branch": config.BACKUP_BRANCH},
             "backup": backup.status() if hasattr(backup, "status") else {},
             "settings": {k: snap[k] for k in snap if k.startswith(("RCONSOLE_STORAGE", "RCONSOLE_BACKUP_TO", "RCONSOLE_S3_",
-                                                                  "RCONSOLE_WEBDAV_", "RCONSOLE_RCLONE_",
+                                                                  "RCONSOLE_WEBDAV_", "RCONSOLE_CLOUD_", "RCONSOLE_GOOGLE_", "RCONSOLE_ONEDRIVE_", "RCONSOLE_DROPBOX_",
                                                                   "RCONSOLE_STORE_"))},
             "restart_needed": settings.pending_restart()}
 

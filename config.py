@@ -201,7 +201,7 @@ STORAGE_ENCRYPT = env_bool("RCONSOLE_STORAGE_ENCRYPT", True)
 
 
 # --- other storage services (see objstore.py): usable for files and for backups ------
-REMOTE_PROVIDERS = ("s3", "webdav", "rclone", "folder")
+REMOTE_PROVIDERS = ("s3", "webdav", "cloud", "folder")
 STORAGE_CHOICES = ("host", "github", *REMOTE_PROVIDERS)
 S3_ENDPOINT = (os.environ.get("RCONSOLE_S3_ENDPOINT") or "").strip()
 S3_BUCKET = (os.environ.get("RCONSOLE_S3_BUCKET") or "").strip()
@@ -211,8 +211,11 @@ S3_SECRET_KEY = (os.environ.get("RCONSOLE_S3_SECRET_KEY") or "").strip()
 WEBDAV_URL = (os.environ.get("RCONSOLE_WEBDAV_URL") or "").strip()
 WEBDAV_USER = os.environ.get("RCONSOLE_WEBDAV_USER") or ""
 WEBDAV_PASSWORD = os.environ.get("RCONSOLE_WEBDAV_PASSWORD") or ""
-RCLONE_REMOTE = (os.environ.get("RCONSOLE_RCLONE_REMOTE") or "").strip()
-RCLONE_CONFIG_TEXT = os.environ.get("RCONSOLE_RCLONE_CONFIG") or ""
+CLOUD_ACCOUNT = (os.environ.get("RCONSOLE_CLOUD_ACCOUNT") or "").strip()
+GOOGLE_CLIENT_ID = (os.environ.get("RCONSOLE_GOOGLE_CLIENT_ID") or "").strip()
+GOOGLE_CLIENT_SECRET = (os.environ.get("RCONSOLE_GOOGLE_CLIENT_SECRET") or "").strip()
+ONEDRIVE_CLIENT_ID = (os.environ.get("RCONSOLE_ONEDRIVE_CLIENT_ID") or "").strip()
+DROPBOX_APP_KEY = (os.environ.get("RCONSOLE_DROPBOX_APP_KEY") or "").strip()
 STORE_DIR = (os.environ.get("RCONSOLE_STORE_DIR") or "").strip()
 STORE_PREFIX = (os.environ.get("RCONSOLE_STORE_PREFIX") or "rconsole").strip().strip("/")
 BACKUP_TO = (os.environ.get("RCONSOLE_BACKUP_TO") or "auto").strip().lower()
@@ -323,7 +326,7 @@ UPDATE_DIR = DATA_DIR / "update"
 SECRET_ENV_VARS = (
     "RCONSOLE_SECRET", "RCONSOLE_PEPPER", "RCONSOLE_ADMIN_PASSWORD", "RCONSOLE_UPDATE_TOKEN",
     "RCONSOLE_BACKUP_TOKEN", "RCONSOLE_BACKUP_PASSPHRASE", "RCONSOLE_CLUSTER_KEY",
-    "RCONSOLE_S3_ACCESS_KEY", "RCONSOLE_S3_SECRET_KEY", "RCONSOLE_WEBDAV_PASSWORD", "RCONSOLE_RCLONE_CONFIG",
+    "RCONSOLE_S3_ACCESS_KEY", "RCONSOLE_S3_SECRET_KEY", "RCONSOLE_WEBDAV_PASSWORD", "RCONSOLE_CLOUD_ACCOUNT", "RCONSOLE_GOOGLE_CLIENT_SECRET",
 )
 
 

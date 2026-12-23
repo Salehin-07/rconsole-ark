@@ -6,15 +6,13 @@ All notable changes. The format follows [Keep a Changelog](https://keepachangelo
 ## 1.8.0 — 2026-12-22
 
 ### Added
-- Files and backups can go to S3-compatible storage (AWS, Cloudflare R2, Backblaze B2, Wasabi, MinIO, DigitalOcean
-  Spaces, Google Cloud Storage), WebDAV, a folder, or any rclone remote (Google Drive, OneDrive, Dropbox, Box, Mega,
-  pCloud, Azure Blob, SFTP, FTP and more). Files are split and encrypted the same way as with the GitHub repo.
-- `RCONSOLE_STORAGE` accepts `s3`, `webdav`, `rclone` and `folder`; `RCONSOLE_BACKUP_TO` picks where backups go.
-- Cloud accounts are connected from the dashboard (Google Drive with your own OAuth client; Dropbox, OneDrive,
-  Box, pCloud, Yandex by sign-in; Mega, SFTP, FTP, Azure by form). Nothing is installed on your own device.
-- Dashboard: **Other storage services** on the Repo storage page, with a connection test; `storage test <service>`.
+- Files and backups can go to Google Drive, Dropbox, OneDrive, S3-compatible storage, WebDAV or a folder.
+- Cloud accounts are connected on the dashboard by tapping Connect; no tools on your device.
+- Dashboard: **Cloud and other storage**, with a connection test; `storage test <service>`.
 
 ### Fixed
+- Dashboard pages no longer stick on "loading…" when you switch pages while one is still loading.
+- New versions of the dashboard are no longer hidden by cached files.
 - The word "null" no longer appears in dashboard dialogs and pages.
 
 ## 1.7.3 — 2026-12-13

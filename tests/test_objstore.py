@@ -1,7 +1,5 @@
 """Storage drivers (objstore.py) and their use by repo storage and backups."""
-import base64
 import datetime
-import json
 import shutil
 import tempfile
 import unittest
@@ -56,33 +54,35 @@ class FolderAndSigning(unittest.TestCase):
 
 
 class CloudSignIn(unittest.TestCase):
-    def test_redirect_flow_is_single_use_and_tied_to_the_admin(self):
-        url = cloudconnect.start_redirect("drive", "id", "sec", "https://x.example", "ann")
-        self.assertIn("redirect_uri=https%3A%2F%2Fx.example%2Fconnect%2Fcallback", url)
-        state = url.split("state=")[1].split("&")[0]
-        with self.assertRaises(cloudconnect.ConnectError):
-            cloudconnect.finish_redirect(state, "code", "bob")
-        got = {"access_token": "a", "refresh_token": "r", "expires_in": 3600}
-        with mock.patch.object(cloudconnect, "_http_json", return_value=got), \
+    def test_device_flow_waits_then_saves(self):
+        answers = [({"device_code": "d", "user_code": "AB-CD", "verification_url": "https://g/device"}, True),
+                   ({"error": "authorization_pending"}, False), ({"refresh_token": "r"}, True)]
+        with mock.patch.multiple(config, GOOGLE_CLIENT_ID="i", GOOGLE_CLIENT_SECRET="s"), \
+                mock.patch.object(cloudconnect, "_post", side_effect=answers), \
                 mock.patch.object(cloudconnect, "_save", return_value="ok") as save:
-            self.assertEqual(cloudconnect.finish_redirect(state, "code", "ann"), "ok")
-        self.assertIn("refresh_token", save.call_args[0][1]["token"])
-        with self.assertRaises(cloudconnect.ConnectError):
-            cloudconnect.finish_redirect(state, "code", "ann")
-
-    def test_token_is_read_from_both_output_forms(self):
-        token = '{"access_token":"a"}'
-        self.assertEqual(cloudconnect.parse_token(f"--->\n{token}\n<---End paste")["access_token"], "a")
-        blob = base64.urlsafe_b64encode(json.dumps({"token": token}).encode()).decode().rstrip("=")
-        self.assertEqual(cloudconnect.parse_token(f"--->\n{blob}\n<---")["access_token"], "a")
-        self.assertIsNone(cloudconnect.parse_token("failed"))
-
-    def test_pasted_address_must_be_the_local_sign_in(self):
-        proc = mock.Mock()
-        proc.poll.return_value = None
-        with mock.patch.dict(cloudconnect._paste, {"proc": proc, "actor": "ann"}):
+            self.assertEqual(cloudconnect.start("gdrive", "ann")["code"], "AB-CD")
             with self.assertRaises(cloudconnect.ConnectError):
-                cloudconnect.finish_paste("https://evil.example/?code=1&state=2", "ann")
+                cloudconnect.finish("gdrive", "bob")                # another admin's sign-in
+            self.assertIsNone(cloudconnect.finish("gdrive", "ann"))
+            self.assertEqual(cloudconnect.finish("gdrive", "ann"), "ok")
+        self.assertEqual(save.call_args[0][0]["refresh_token"], "r")
+
+    def test_dropbox_uses_pkce_and_no_secret(self):
+        with mock.patch.object(config, "DROPBOX_APP_KEY", "k"):
+            url = cloudconnect.start("dropbox", "ann")["url"]
+        self.assertIn("code_challenge_method=S256", url)
+        self.assertNotIn("redirect_uri", url)
+
+    def test_boxes_are_asked_for_only_without_an_app(self):
+        with mock.patch.multiple(config, GOOGLE_CLIENT_ID="i", GOOGLE_CLIENT_SECRET="s", DROPBOX_APP_KEY=""):
+            need = {s["id"]: s["need"] for s in cloudconnect.catalogue()}
+        self.assertEqual((need["gdrive"], need["dropbox"]), ([], ["client_id"]))
+
+    def test_account_value_roundtrips(self):
+        acc = {"service": "dropbox", "client_id": "k", "client_secret": "", "refresh_token": "r"}
+        self.assertEqual(objstore.parse_account(objstore.pack_account(acc)), acc)
+        with self.assertRaises(objstore.ObjError):
+            objstore.parse_account("junk")
 
 
 if __name__ == "__main__":

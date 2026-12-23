@@ -552,7 +552,7 @@
       else if (st.blocked) { tone = "bad"; ico = "alert"; title = "Syncing is paused"; text = st.blocked; }
       else if (st.wanted && st.problems.length) { tone = "warn"; ico = "alert"; title = "Almost there: finish the setup"; text = st.problems.join(". ") + ". Until then your files stay on this host."; }
       else if (st.active) { title = st.provider === "github" ? "Your files live in your GitHub repo" : `Your files live in ${st.target}`; text = `${st.files} file${st.files === 1 ? "" : "s"} · ${bytes(st.bytes)} saved · last synced ${st.last_time ? ago(st.last_time) : "never"}`; }
-      else { tone = "off"; ico = "server"; title = "Your files live on this host"; text = "They are lost if the host wipes its disk. Connect a repository below to keep them safe in GitHub."; }
+      else { tone = "off"; ico = "server"; title = "Your files live on this host"; text = "They are lost if the host wipes its disk. Connect Google Drive, Dropbox, GitHub or another service below to keep them safe."; }
       const hero = h("div", { class: "hero " + tone }, h("div", { class: "h-ico" }, icon(ico, "lg")),
         h("div", { class: "h-txt" }, h("h2", {}, title), text ? h("p", {}, text) : null,
           failed ? h("p", { class: "hint err" }, "Last sync failed: " + st.last_error) : null,
@@ -566,7 +566,7 @@
           h("div", { class: "s" }, `of ${bytes(st.cache_limit)} cache`), h("div", { class: "meter " + level(cachePct) }, h("i", { style: `width:${cachePct}%` }))),
         h("div", { class: "tile" }, h("div", { class: "k" }, "Not on disk"), h("div", { class: "v" }, String(st.placeholders)), h("div", { class: "s" }, st.placeholders ? bytes(st.placeholder_bytes) + " fetched when opened" : "big files appear here")));
       const statusBlock = h("div", { style: "display:flex;flex-direction:column;gap:12px" },
-        h("div", { class: "page-head" }, h("h2", {}, "Repo storage"), h("p", {}, "Keep your files in GitHub instead of on this host's disk.")), hero, tiles);
+        h("div", { class: "page-head" }, h("h2", {}, "Repo storage"), h("p", {}, "Keep your files in Google Drive, Dropbox, GitHub and more, instead of only on this host's disk.")), hero, tiles);
 
       if (!cacheV.repo) {
         const mk = (type, val, ph) => h("input", { type, value: val || "", placeholder: ph || "", autocomplete: type === "password" ? "new-password" : "off", spellcheck: "false", autocapitalize: "none" });
@@ -605,10 +605,10 @@
                         github: "Files are saved in your repo and this disk only caches them, so a restart or a new deploy brings everything back.",
                         s3: "Files are saved in your S3 bucket and this disk only caches them.",
                         webdav: "Files are saved on your WebDAV server and this disk only caches them.",
-                        rclone: "Files are saved in your rclone remote (Google Drive, OneDrive, Dropbox...) and this disk only caches them.",
+                        cloud: "Files are saved in your Google Drive, Dropbox or OneDrive and this disk only caches them.",
                         folder: "Files are saved in the storage folder (for example a mounted disk)." };
         const seg = h("div", { class: "seg", role: "radiogroup", "aria-label": "Where files live" });
-        const which = h("select", { "aria-label": "Other service", style: "margin-top:10px" }, [["s3", "S3 compatible"], ["webdav", "WebDAV"], ["rclone", "Google Drive and other clouds"], ["folder", "Folder"]].map(([v, l]) => h("option", { value: v }, l)));
+        const which = h("select", { "aria-label": "Other service", style: "margin-top:10px" }, [["s3", "S3 compatible"], ["webdav", "WebDAV"], ["cloud", "Google Drive, Dropbox, OneDrive"], ["folder", "Folder"]].map(([v, l]) => h("option", { value: v }, l)));
         const isOther = () => mode !== "host" && mode !== "github";
         if (isOther()) which.value = mode;
         which.addEventListener("change", () => { mode = which.value; refreshSeg(); });
@@ -625,15 +625,14 @@
 
         // other storage services: one form per service, usable for files and for backups
         const SERVICES = {
+          cloud: ["Google Drive, Dropbox, OneDrive", [], "Sign in below. Files go to a Rconsole folder in your account."],
           s3: ["S3 compatible", ["ENDPOINT", "BUCKET", "REGION", "ACCESS_KEY", "SECRET_KEY"].map((x) => "RCONSOLE_S3_" + x),
                "AWS, Cloudflare R2, Backblaze B2, Wasabi, MinIO, DigitalOcean Spaces, Google Cloud (HMAC keys)."],
           webdav: ["WebDAV", ["URL", "USER", "PASSWORD"].map((x) => "RCONSOLE_WEBDAV_" + x), "Nextcloud, ownCloud and other WebDAV servers."],
-          rclone: ["Google Drive and other clouds", ["RCONSOLE_RCLONE_REMOTE", "RCONSOLE_RCLONE_CONFIG"],
-                   "Sign in above; nothing to install. The fields below are only for editing by hand."],
           folder: ["Folder", ["RCONSOLE_STORE_DIR"], "A folder or mounted disk on this machine."],
         };
         const pick = h("select", { "aria-label": "Service" }, Object.entries(SERVICES).map(([k, [label]]) => h("option", { value: k }, label)));
-        pick.value = SERVICES[mode] ? mode : "s3";
+        pick.value = SERVICES[mode] ? mode : "cloud";
         const form = h("div", {});
         let inputs = {};
         const drawForm = () => {
@@ -642,9 +641,7 @@
           form.replaceChildren(h("p", { class: "hint" }, hint), ...envs.map((env) => {
             const s = S[env] || {};
             const secret = s.kind === "secret";
-            const el = env === "RCONSOLE_RCLONE_CONFIG"
-              ? h("textarea", { rows: 6, spellcheck: "false", style: "width:100%;font-family:monospace", placeholder: s.set ? "Saved. Paste to replace" : "[gdrive]\ntype = drive\ntoken = {...}" })
-              : h("input", { type: secret ? "password" : "text", autocomplete: secret ? "new-password" : "off", spellcheck: "false", autocapitalize: "none", placeholder: secret && s.set ? "Saved. Type to replace" : (s.placeholder || "") });
+            const el = h("input", { type: secret ? "password" : "text", autocomplete: secret ? "new-password" : "off", spellcheck: "false", autocapitalize: "none", placeholder: secret && s.set ? "Saved. Type to replace" : (s.placeholder || "") });
             if (!secret) el.value = s.value || "";
             inputs[env] = [el, secret];
             return h("div", { class: "field" }, h("div", { class: "field-top" }, h("label", {}, s.label || env)), el);
@@ -671,55 +668,53 @@
           const body = h("div", {});
           const draw = () => {
             const s = info.services.find((x) => x.id === svc.value) || info.services[0];
+            const step = h("div", {});
+            const boxes = {};
             const parts = [];
-            if (s.fields.length) {
-              const els = s.fields.map((f) => [f.name, text(f.secret, f.default)]);
-              parts.push(...s.fields.map((f, i) => field(f.label, els[i][1])),
-                button("Connect", () => cloud({ step: "form", service: s.id, fields: Object.fromEntries(els.map(([n, el]) => [n, el.value])) }), true));
+            if (s.need.length) {
+              for (const n of s.need) boxes[n] = text(n === "client_secret");
+              parts.push(field(s.id === "dropbox" ? "App key" : "Client ID", boxes.client_id));
+              if (boxes.client_secret) parts.push(field("Client secret", boxes.client_secret));
+              parts.push(h("p", { class: "hint" }, s.help + " ", h("a", { href: s.help_url, target: "_blank", rel: "noopener noreferrer" }, "Open")));
             }
-            if (s.paste) {
-              const step = h("div", {});
-              parts.push(h("p", { class: "hint" }, "No setup needed."), button(`Sign in to ${s.label}`, async () => {
-                const d = await cloud({ step: "paste-start", service: s.id });
-                if (!d.ok) return;
-                const address = text(false);
-                step.replaceChildren(link(d.url, "1. Open the sign-in page"),
-                  h("p", { class: "hint" }, "2. Allow access. The next page will not load, and that is expected. Copy its whole address (it starts with http://127.0.0.1:53682/)."),
-                  field("3. Paste the address here", address), button("Finish", () => cloud({ step: "paste-finish", address: address.value }), true));
-              }, true), step);
-            }
-            if (s.own) {
-              const id = text(false), secret = text(true);
-              const guide = s.id === "drive"
-                ? ["In Google Cloud Console (works in a phone browser) create a project and enable the Google Drive API.",
-                   "Set up the consent screen and publish it (In production), so the sign-in does not expire weekly.",
-                   "Create credentials, OAuth client ID, type Web application, and add the redirect address below."]
-                : [`Create an app in the ${s.label} developer console and add the redirect address below.`];
-              const form = [h("ol", { class: "hint" }, guide.map((g) => h("li", {}, g))),
-                s.id === "drive" ? link("https://console.cloud.google.com/apis/credentials", "Open Google Cloud Console") : null,
-                field("Redirect address (copy it exactly)", text(false, info.redirect_uri)),
-                field("Client ID", id), field("Client secret", secret),
-                button(`Connect ${s.label}`, async () => {
-                  const d = await cloud({ step: "redirect", service: s.id, client_id: id.value, client_secret: secret.value });
-                  if (d.ok) location.href = d.url;
-                }, !s.paste)];
-              parts.push(s.paste ? h("details", {}, h("summary", {}, "Use my own app instead"), ...present(form)) : h("div", {}, ...present(form)));
-            }
-            body.replaceChildren(...present(parts));
+            const go = button(`Connect ${s.label}`, async () => {
+              go.disabled = true;
+              const d = await cloud({ step: "start", service: s.id, client_id: boxes.client_id ? boxes.client_id.value : "", client_secret: boxes.client_secret ? boxes.client_secret.value : "" });
+              go.disabled = false;
+              if (!d.ok) return;
+              if (d.type === "paste") {
+                const code = text(false);
+                step.replaceChildren(link(d.url, "Allow on Dropbox"), field("Paste the code it shows", code),
+                  button("Done", () => cloud({ step: "finish", service: s.id, code: code.value }), true));
+                return;
+              }
+              const note = h("p", { class: "hint" }, "Waiting for you to allow…");
+              step.replaceChildren(h("p", { class: "hint" }, "Enter this code on the next page:"),
+                h("div", { style: "font:700 28px monospace;letter-spacing:3px;user-select:all" }, d.code), link(d.url, "Open and allow"), note);
+              const poll = async () => {
+                if (!step.isConnected) return;                  // left the page or picked another account
+                const r = await cloud({ step: "finish", service: s.id });
+                if (r.ok && r.waiting) setTimeout(poll, d.interval * 1000);
+                else note.textContent = r.ok ? r.message : (r.message || "Not connected. Tap Connect again.");
+              };
+              setTimeout(poll, d.interval * 1000);
+            }, true);
+            body.replaceChildren(...parts, go, step);
           };
           svc.addEventListener("change", draw);
           const env = h("div", {});
-          connect.replaceChildren(field("Account", svc), body, button("Show as environment variables", async () => {
+          connect.replaceChildren(field("Account", svc), body, button("Show as environment variable", async () => {
             const d = await cloud({ step: "env" });
             if (!d.ok) return;
             const box = h("textarea", { rows: 5, readonly: "readonly" });
             box.value = d.env;
-            env.replaceChildren(h("p", { class: "hint" }, "Secret. If your host wipes its disk (Render free does), add these two to its environment."), box);
+            env.replaceChildren(h("p", { class: "hint" }, "Secret. If your host wipes its disk (Render free does), add this to its environment."), box);
           }), env);
           draw();
         };
         cloud({ step: "info" }).then((d) => { if (d.ok && d.services) drawConnect(d); });
-        const showConnect = () => { connect.style.display = pick.value === "rclone" ? "" : "none"; };
+        let saveButton = null;
+        const showConnect = () => { const c = pick.value === "cloud"; connect.style.display = c ? "" : "none"; if (saveButton) saveButton.style.display = c ? "none" : ""; };
         pick.addEventListener("change", showConnect);
         showConnect();
 
@@ -728,14 +723,15 @@
           for (const [env, [el, secret]] of Object.entries(inputs)) if (!secret || el.value) values[env] = el.value.trim();
           delete cacheV.repo; await act({ action: "repo.remote", values });
         };
-        const backupTo = h("select", { "aria-label": "Back up to" }, [["auto", "Git repo / folder (default)"], ["s3", "S3"], ["webdav", "WebDAV"], ["rclone", "Cloud account"], ["folder", "Folder"]].map(([v, l]) => h("option", { value: v }, l)));
+        const backupTo = h("select", { "aria-label": "Back up to" }, [["auto", "Git repo / folder (default)"], ["s3", "S3"], ["webdav", "WebDAV"], ["cloud", "Cloud account"], ["folder", "Folder"]].map(([v, l]) => h("option", { value: v }, l)));
         backupTo.value = (S.RCONSOLE_BACKUP_TO && S.RCONSOLE_BACKUP_TO.value) || "auto";
         backupTo.addEventListener("change", () => { delete cacheV.repo; act({ action: "repo.remote", values: { RCONSOLE_BACKUP_TO: backupTo.value } }); });
-        const remote = h("div", { class: "card" }, h("h3", {}, "Other storage services"),
+        const remote = h("div", { class: "card" }, h("h3", {}, "Cloud and other storage"),
           h("div", { class: "field" }, h("div", { class: "field-top" }, h("label", {}, "Service")), pick), connect, form,
-          h("div", { style: "display:flex;gap:10px;flex-wrap:wrap;margin-top:16px" }, h("button", { type: "button", class: "b solid", onclick: saveRemote }, "Save"),
+          h("div", { style: "display:flex;gap:10px;flex-wrap:wrap;margin-top:16px" }, (saveButton = h("button", { type: "button", class: "b solid", onclick: saveRemote }, "Save")),
             h("button", { type: "button", class: "b", onclick: () => act({ action: "repo.remote_test", provider: pick.value }) }, "Test saved settings")),
           h("div", { class: "field" }, h("div", { class: "field-top" }, h("label", {}, "Backups go to")), backupTo));
+        showConnect();
 
         // encryption
         let encOn = S.RCONSOLE_STORAGE_ENCRYPT ? S.RCONSOLE_STORAGE_ENCRYPT.value === "1" : true;
@@ -760,7 +756,7 @@
             h("div", { class: "row-act" }, h("div", { class: "grow" }, h("div", { class: "t" }, "Bring every file back to this disk"), h("div", { class: "d" }, "Downloads all big files that are only in the repo. Needs enough free disk space.")),
               h("button", { type: "button", class: "b", onclick: () => act({ action: "repo.hydrate" }, { confirm: { title: "Download every file?", body: "All files that are only in the repo are copied to this host's disk. Make sure there is enough space.", ok: "Download all", danger: false } }) }, "Download all"))),
           h("p", { class: "hint", style: "margin-top:14px" }, "Piece size, cache size and sync timing are under Settings, in Files in your GitHub repo."));
-        cacheV.repo = h("div", { style: "display:flex;flex-direction:column;gap:12px" }, step1, remote, step2, step3, maint);
+        cacheV.repo = h("div", { style: "display:flex;flex-direction:column;gap:12px" }, remote, step1, step2, step3, maint);
       }
       return [statusBlock, cacheV.repo];
     },
@@ -1289,24 +1285,27 @@
 
   // ---------------------------------------------------------------- loop
   async function load() {
-    if (busy || paused) return;
-    busy = true;
+    const want = tab;
+    if (paused || busy === want) return;          // one request per page at a time; another page never waits
+    busy = want;
     try {
-      const r = await api("/api/dashboard/data?section=" + tab);
+      const r = await api("/api/dashboard/data?section=" + want);
       if (!r.ok) throw new Error("bad response");
       const data = await r.json();
-      const nodes = await V[tab](data);
+      if (want !== tab) return;                     // a late answer for a page that was left
+      const nodes = await V[want](data);
+      if (want !== tab) return;
       if (document.querySelector(".modal-bg")) { liveEl.textContent = "live"; return; }   // never redraw under an open dialog
       const y = window.scrollY, active = document.activeElement;
       const keep = active && active.closest && active.closest("form.inline") ? null : undefined;
       const same = main.children.length === nodes.length && nodes.slice(1).every((n, i) => n === main.children[i + 1]);
       if (same && nodes[0] === main.children[0]) { /* built once (settings): leave the form alone */ }
-      else if (same && (tab === "repo")) main.replaceChild(nodes[0], main.children[0]);   // only the status card refreshes
+      else if (same && want === "repo") main.replaceChild(nodes[0], main.children[0]);   // only the status card refreshes
       else if (keep !== null) { main.replaceChildren(...present(nodes)); window.scrollTo(0, y); }
       liveEl.textContent = "live"; liveEl.classList.remove("off");
     } catch (e) {
       liveEl.textContent = "offline"; liveEl.classList.add("off");
-    } finally { busy = false; }
+    } finally { if (busy === want) busy = false; }
   }
   function select(name) {
     tab = TABS.some((t) => t[0] === name) ? name : "overview";

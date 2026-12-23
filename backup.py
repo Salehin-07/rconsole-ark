@@ -99,7 +99,7 @@ def problems():
     out = []
     if not configured():
         out.append("no destination: set RCONSOLE_BACKUP_URL (a private git repo), RCONSOLE_BACKUP_TO "
-                   "(s3, webdav, rclone) or RCONSOLE_BACKUP_DIR")
+                   "(s3, webdav, cloud) or RCONSOLE_BACKUP_DIR")
     out += _driver_problems()
     if config.BACKUP_ENCRYPT and not config.BACKUP_PASSPHRASE:
         out.append("RCONSOLE_BACKUP_PASSPHRASE is not set (backups hold password hashes and API "
@@ -298,7 +298,7 @@ class DirBackend:
 
 
 class ObjectBackend:
-    """The snapshot as one object in S3, WebDAV, an rclone remote or a folder."""
+    """The snapshot as one object in S3, WebDAV, a cloud account or a folder."""
 
     def __init__(self, kind, branch):
         self.kind, self.key = kind, objstore.full_key("backup", branch, BLOB)

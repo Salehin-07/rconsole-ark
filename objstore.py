@@ -5,14 +5,12 @@ Four drivers, standard library only:
 * ``s3``     any S3-compatible service (AWS, Cloudflare R2, Backblaze B2, Wasabi, MinIO, DigitalOcean Spaces,
              Google Cloud Storage with HMAC keys, Tigris, Supabase ...), signed with AWS Signature v4;
 * ``webdav`` Nextcloud, ownCloud and any other WebDAV server;
-* ``rclone`` everything else (Google Drive, OneDrive, Dropbox, Box, Mega, pCloud, Azure Blob, SFTP, FTP ...)
-             through the rclone program, downloaded and checksum-verified on first use;
+* ``cloud``  Google Drive, Dropbox or OneDrive through their own APIs (see cloudconnect.py for the sign-in);
 * ``folder`` a local folder or mounted disk.
 
 A driver has ``put(key, path)``, ``put_bytes``, ``fetch(key, sink) -> bool``, ``get(key)``, ``delete`` and ``list``.
 """
 import base64
-import configparser
 import datetime
 import hashlib
 import hmac
@@ -20,28 +18,22 @@ import http.client
 import io
 import json
 import os
-import platform
 import shutil
 import ssl
-import subprocess
 import tempfile
 import threading
 import time
 import urllib.parse
-import urllib.request
 import xml.etree.ElementTree as ET
-import zipfile
 from pathlib import Path
 
 import config
 
-PROVIDERS = ("s3", "webdav", "rclone", "folder")
-LABELS = {"s3": "S3-compatible storage", "webdav": "WebDAV", "rclone": "rclone remote", "folder": "folder"}
+PROVIDERS = ("s3", "webdav", "cloud", "folder")
+LABELS = {"s3": "S3-compatible storage", "webdav": "WebDAV", "cloud": "cloud account", "folder": "folder"}
 CHUNK = 1024 * 1024
 TIMEOUT = 120
 TRIES = 3
-RCLONE_VERSION = "v1.76.0"
-RCLONE_BASE = f"https://github.com/rclone/rclone/releases/download/{RCLONE_VERSION}"
 
 
 class ObjError(Exception):
@@ -49,7 +41,7 @@ class ObjError(Exception):
 
 
 def secrets_in_use():
-    return [s for s in (config.S3_SECRET_KEY, config.WEBDAV_PASSWORD, config.RCLONE_CONFIG_TEXT) if len(s) >= 4]
+    return [s for s in (config.S3_SECRET_KEY, config.WEBDAV_PASSWORD, config.CLOUD_ACCOUNT, config.GOOGLE_CLIENT_SECRET) if len(s) >= 4]
 
 
 def problems(kind):
@@ -63,9 +55,11 @@ def problems(kind):
     elif kind == "webdav":
         if not config.WEBDAV_URL.startswith(("http://", "https://")):
             out.append("RCONSOLE_WEBDAV_URL must be an http(s) address")
-    elif kind == "rclone":
-        if ":" not in config.RCLONE_REMOTE:
-            out.append("RCONSOLE_RCLONE_REMOTE must look like name:folder")
+    elif kind == "cloud":
+        try:
+            parse_account(config.CLOUD_ACCOUNT)
+        except ObjError as e:
+            out.append(str(e))
     elif kind == "folder":
         if not config.STORE_DIR:
             out.append("RCONSOLE_STORE_DIR is not set")
@@ -80,8 +74,11 @@ def describe(kind):
     if kind == "webdav":
         u = urllib.parse.urlsplit(config.WEBDAV_URL)
         return f"WebDAV {u.hostname or '?'}{u.path}"
-    if kind == "rclone":
-        return f"rclone {config.RCLONE_REMOTE or '?'}"
+    if kind == "cloud":
+        try:
+            return CLOUDS[parse_account(config.CLOUD_ACCOUNT)["service"]]
+        except ObjError:
+            return "cloud account (not connected)"
     return f"folder {config.STORE_DIR or '?'}"
 
 
@@ -134,7 +131,7 @@ class FolderDriver(_Driver):
                 if p.is_file() and not p.name.endswith(".part")] if base.is_dir() else []
 
 
-def _request(method, url, headers, body_path=None, sink=None):
+def _request(method, url, headers, body_path=None, sink=None, data=None, response_headers=None):
     """One HTTP request with retries. Returns ``(status, body_bytes)``; a 200 body goes to ``sink`` if given."""
     u = urllib.parse.urlsplit(url)
     target = (u.path or "/") + ("?" + u.query if u.query else "")
@@ -152,8 +149,10 @@ def _request(method, url, headers, body_path=None, sink=None):
             else:
                 if method in ("PUT", "MKCOL"):
                     hdrs.setdefault("Content-Length", "0")
-                conn.request(method, target, headers=hdrs)
+                conn.request(method, target, body=data, headers=hdrs)
                 r = conn.getresponse()
+            if response_headers is not None:
+                response_headers.update({k.lower(): v for k, v in r.getheaders()})
             if r.status >= 500 or r.status == 429:
                 r.read()
                 if attempt + 1 < TRIES:
@@ -345,138 +344,235 @@ class WebDAVDriver(_Driver):
         return out
 
 
-# ----------------------------------------------------------------------------- rclone
-_install_lock = threading.Lock()
+# ----------------------------------------------------------------------------- Google Drive, Dropbox, OneDrive
+CLOUDS = {"gdrive": "Google Drive", "dropbox": "Dropbox", "onedrive": "OneDrive"}
+TOKEN_URLS = {"gdrive": "https://oauth2.googleapis.com/token", "dropbox": "https://api.dropboxapi.com/oauth2/token",
+              "onedrive": "https://login.microsoftonline.com/common/oauth2/v2.0/token"}
+_tokens = {}                             # account digest -> (access token, expires at)
+_token_lock = threading.Lock()
 
 
-def rclone_binary():
-    """The system rclone, else the pinned release downloaded into the data folder (SHA-256 verified)."""
-    found = shutil.which("rclone")
-    if found:
-        return found
-    own = config.DATA_DIR / "bin" / "rclone"
-    with _install_lock:
-        if own.is_file():
-            return str(own)
-        arch = {"x86_64": "amd64", "amd64": "amd64", "aarch64": "arm64", "arm64": "arm64"}.get(
-            platform.machine().lower())
-        if not arch or platform.system() != "Linux":
-            raise ObjError("install rclone on this machine first (https://rclone.org/install/)")
-        name = f"rclone-{RCLONE_VERSION}-linux-{arch}.zip"
-        own.parent.mkdir(parents=True, exist_ok=True)
-        with tempfile.TemporaryDirectory(dir=own.parent) as tmp:
-            zpath = Path(tmp) / name
-            try:
-                with urllib.request.urlopen(f"{RCLONE_BASE}/SHA256SUMS", timeout=TIMEOUT) as r:
-                    sums = r.read().decode("utf-8", "replace")
-                with urllib.request.urlopen(f"{RCLONE_BASE}/{name}", timeout=TIMEOUT) as r, open(zpath, "wb") as f:
-                    shutil.copyfileobj(r, f)
-            except OSError as e:
-                raise ObjError(f"could not download rclone: {e}") from None
-            want = next((ln.split()[0] for ln in sums.splitlines() if ln.split()[1:] == [name]), None)
-            digest = hashlib.sha256()
-            with open(zpath, "rb") as f:
-                for buf in iter(lambda: f.read(CHUNK), b""):
-                    digest.update(buf)
-            if digest.hexdigest() != want:
-                raise ObjError("the rclone download failed its checksum")
-            with zipfile.ZipFile(zpath) as z, z.open(f"rclone-{RCLONE_VERSION}-linux-{arch}/rclone") as src, \
-                    open(Path(tmp) / "rclone", "wb") as out:
-                shutil.copyfileobj(src, out)
-            os.chmod(Path(tmp) / "rclone", 0o700)
-            os.replace(Path(tmp) / "rclone", own)
-    return str(own)
-
-
-def parse_rclone_config(text):
-    """Accept the pasted text of an rclone config (or the same, base64 encoded)."""
-    text = (text or "").strip()
-    if text and "[" not in text:
-        try:
-            text = base64.b64decode(text, validate=True).decode("utf-8").strip()
-        except ValueError:
-            raise ObjError("RCONSOLE_RCLONE_CONFIG is neither an rclone config nor base64 of one") from None
+def parse_account(text):
+    """The connected account (RCONSOLE_CLOUD_ACCOUNT): base64 JSON written by the dashboard's Connect button."""
     try:
-        configparser.ConfigParser(interpolation=None).read_string(text)
-    except configparser.Error:
-        raise ObjError("RCONSOLE_RCLONE_CONFIG is not a valid rclone config") from None
-    return text
+        data = json.loads(base64.b64decode((text or "").strip(), validate=True))
+        if data["service"] in CLOUDS and data["client_id"] and data["refresh_token"]:
+            return data
+    except (ValueError, KeyError, TypeError):
+        pass
+    raise ObjError("no cloud account is connected")
 
 
-class RcloneDriver(_Driver):
-    workers = 2
+def pack_account(data):
+    return base64.b64encode(json.dumps(data, separators=(",", ":")).encode()).decode()
 
-    def __init__(self):
-        self.base = config.RCLONE_REMOTE.rstrip("/")
-        self.conf = self._write_config()
 
-    @staticmethod
-    def _write_config():
-        """Kept as a file because rclone writes refreshed sign-in tokens back into it."""
-        if not config.RCLONE_CONFIG_TEXT:
-            return None
-        text = parse_rclone_config(config.RCLONE_CONFIG_TEXT)
-        folder = config.ensure_private_dir(config.DATA_DIR / "rclone")
-        folder = config.DATA_DIR / "rclone" if folder is None else Path(folder)
-        path, mark = folder / "rclone.conf", folder / "source.sha256"
-        digest = hashlib.sha256(text.encode()).hexdigest()
-        if not (path.is_file() and mark.is_file() and mark.read_text() == digest):
-            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-            with os.fdopen(fd, "w", encoding="utf-8") as f:
-                f.write(text + "\n")
-            mark.write_text(digest)
-        return str(path)
+class _CloudDriver(_Driver):
+    workers = 3
 
-    def _path(self, key):
-        return self.base + ("" if self.base.endswith(":") else "/") + key
+    def __init__(self, account):
+        self.account = account
+        self.digest = hashlib.sha256(json.dumps(account, sort_keys=True).encode()).hexdigest()
 
-    def _run(self, args, stdout=subprocess.PIPE):
-        env = {k: v for k, v in os.environ.items() if k not in config.SECRET_ENV_VARS}
-        if self.conf:
-            env["RCLONE_CONFIG"] = self.conf
-        cmd = [rclone_binary(), *args, "--retries", "3", "--low-level-retries", "3", "--buffer-size", "0",
-               "--transfers", "1", "--checkers", "2"]
-        try:
-            return subprocess.run(cmd, env=env, stdin=subprocess.DEVNULL, stdout=stdout, stderr=subprocess.PIPE,
-                                  timeout=900)
-        except subprocess.TimeoutExpired:
-            raise ObjError("rclone timed out") from None
+    def _rotated(self):
+        """Some providers replace the refresh token as it is used; the newest one is kept beside the data."""
+        return config.DATA_DIR / "cloud" / self.digest
 
-    @staticmethod
-    def _fail(what, r):
-        err = r.stderr.decode("utf-8", "replace").strip().splitlines()
-        raise ObjError(f"rclone {what} failed: {(err[-1] if err else r.returncode)}"[:300])
+    def token(self):
+        with _token_lock:
+            access, until = _tokens.get(self.digest, ("", 0))
+            if until > time.time() + 60:
+                return access
+            refresh = self.account["refresh_token"]
+            if self._rotated().is_file():
+                refresh = self._rotated().read_text().strip() or refresh
+            form = {"grant_type": "refresh_token", "refresh_token": refresh, "client_id": self.account["client_id"]}
+            if self.account.get("client_secret"):
+                form["client_secret"] = self.account["client_secret"]
+            status, body = _request("POST", TOKEN_URLS[self.account["service"]],
+                                    {"Content-Type": "application/x-www-form-urlencoded"},
+                                    data=urllib.parse.urlencode(form).encode())
+            try:
+                got = json.loads(body)
+                access = got["access_token"]
+            except (ValueError, KeyError):
+                raise ObjError("the cloud sign-in is no longer valid; connect the account again") from None
+            if got.get("refresh_token") and got["refresh_token"] != refresh:
+                self._rotated().parent.mkdir(parents=True, exist_ok=True)
+                fd = os.open(self._rotated(), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+                with os.fdopen(fd, "w") as f:
+                    f.write(got["refresh_token"])
+            _tokens[self.digest] = (access, time.time() + int(got.get("expires_in") or 3600))
+            return access
+
+    def call(self, method, url, what, ok=(200,), headers=None, missing=(), **kw):
+        status, body = _request(method, url, lambda: {"Authorization": "Bearer " + self.token(), **(headers or {})}, **kw)
+        if status in ok or status in missing:
+            return status, body
+        raise ObjError(f"{CLOUDS[self.account['service']]} {what} failed: HTTP {status}")
+
+
+class GDriveDriver(_CloudDriver):
+    """One flat folder; each object is a file named after its key (only files Rconsole made are visible to it)."""
+    API = "https://www.googleapis.com/drive/v3/files"
+    UPLOAD = "https://www.googleapis.com/upload/drive/v3/files"
+    _ids = {}                            # account digest -> (folder id, {name: file id})
+
+    def _search(self, query):
+        out, page = [], ""
+        while True:
+            q = {"q": query + " and trashed=false", "fields": "nextPageToken,files(id,name)", "pageSize": "1000"}
+            if page:
+                q["pageToken"] = page
+            data = json.loads(self.call("GET", self.API + "?" + urllib.parse.urlencode(q), "listing")[1])
+            out += data.get("files", [])
+            page = data.get("nextPageToken")
+            if not page:
+                return out
+
+    def _post_json(self, url, meta, what, **kw):
+        return self.call("POST", url, what, headers={"Content-Type": "application/json; charset=UTF-8"},
+                         data=json.dumps(meta).encode(), **kw)
+
+    def _folder(self):
+        entry = self._ids.get(self.digest)
+        if not entry:
+            found = self._search("name='Rconsole' and mimeType='application/vnd.google-apps.folder'")
+            fid = found[0]["id"] if found else json.loads(self._post_json(
+                self.API, {"name": "Rconsole", "mimeType": "application/vnd.google-apps.folder"}, "setup")[1])["id"]
+            entry = self._ids[self.digest] = (fid, {})
+        return entry
+
+    def _id(self, key, fresh=False):
+        folder, names = self._folder()
+        if fresh or key not in names:
+            safe = key.replace("\\", "\\\\").replace("'", "\\'")
+            found = self._search(f"name='{safe}' and '{folder}' in parents")
+            if not found:
+                names.pop(key, None)
+                return None
+            names[key] = found[0]["id"]
+        return names[key]
 
     def put(self, key, path):
-        r = self._run(["copyto", str(path), self._path(key)])
-        if r.returncode:
-            self._fail("upload", r)
+        folder, names = self._folder()
+        fid = self._id(key)
+        url = f"{self.UPLOAD}/{fid}?uploadType=resumable" if fid else f"{self.UPLOAD}?uploadType=resumable"
+        meta = {} if fid else {"name": key, "parents": [folder]}
+        got = {}
+        self.call("PATCH" if fid else "POST", url, "upload", headers={"Content-Type": "application/json"},
+                  data=json.dumps(meta).encode(), response_headers=got)
+        if not got.get("location"):
+            raise ObjError("Google Drive gave no upload address")
+        _, body = self.call("PUT", got["location"], "upload", ok=(200, 201), body_path=path)
+        names[key] = json.loads(body)["id"]
 
     def fetch(self, key, sink):
-        with tempfile.TemporaryDirectory() as tmp:
-            dst = Path(tmp) / "o"
-            r = self._run(["copyto", self._path(key), str(dst)])
-            if r.returncode in (3, 4) or (r.returncode == 0 and not dst.is_file()):
+        for fresh in (False, True):
+            fid = self._id(key, fresh)
+            if not fid:
                 return False
-            if r.returncode:
-                self._fail("download", r)
-            with open(dst, "rb") as f:
-                for buf in iter(lambda: f.read(CHUNK), b""):
-                    sink(buf)
+            status, _ = self.call("GET", f"{self.API}/{fid}?alt=media", "download", missing=(404,), sink=sink)
+            if status == 200:
+                return True
+        return False
+
+    def delete(self, key):
+        fid = self._id(key)
+        if fid:
+            self.call("DELETE", f"{self.API}/{fid}", "delete", ok=(200, 204), missing=(404,))
+            self._folder()[1].pop(key, None)
+
+    def list(self, prefix):
+        folder, names = self._folder()
+        out = []
+        for f in self._search(f"'{folder}' in parents"):
+            names[f["name"]] = f["id"]
+            if f["name"].startswith(prefix + "/"):
+                out.append(f["name"][len(prefix) + 1:])
+        return out
+
+
+class DropboxDriver(_CloudDriver):
+    API = "https://api.dropboxapi.com/2/files/"
+    CONTENT = "https://content.dropboxapi.com/2/files/"
+
+    def _rpc(self, name, arg, what, **kw):
+        return self.call("POST", self.API + name, what, headers={"Content-Type": "application/json"},
+                         data=json.dumps(arg).encode(), **kw)
+
+    def _content(self, name, arg, what, **kw):
+        return self.call("POST", self.CONTENT + name, what,
+                         headers={"Dropbox-API-Arg": json.dumps(arg), "Content-Type": "application/octet-stream"}, **kw)
+
+    def put(self, key, path):
+        self._content("upload", {"path": "/" + key, "mode": "overwrite", "mute": True}, "upload", body_path=path)
+
+    def fetch(self, key, sink):
+        status, body = self._content("download", {"path": "/" + key}, "download", missing=(409,), sink=sink)
+        if status == 409 and b"not_found" not in body:
+            raise ObjError("Dropbox download failed")
+        return status == 200
+
+    def delete(self, key):
+        self._rpc("delete_v2", {"path": "/" + key}, "delete", missing=(409,))
+
+    def list(self, prefix):
+        status, body = self._rpc("list_folder", {"path": "/" + prefix, "recursive": True}, "listing", missing=(409,))
+        out = []
+        while status == 200:
+            data = json.loads(body)
+            out += [e["path_display"][len(prefix) + 2:] for e in data["entries"] if e[".tag"] == "file"]
+            if not data.get("has_more"):
+                break
+            status, body = self._rpc("list_folder/continue", {"cursor": data["cursor"]}, "listing")
+        return out
+
+
+class OneDriveDriver(_CloudDriver):
+    ROOT = "https://graph.microsoft.com/v1.0/me/drive/root:/"
+
+    def _url(self, key, tail=""):
+        return self.ROOT + urllib.parse.quote(key) + tail
+
+    def put(self, key, path):
+        self.call("PUT", self._url(key, ":/content"), "upload", ok=(200, 201),
+                  headers={"Content-Type": "application/octet-stream"}, body_path=path)
+
+    def fetch(self, key, sink):
+        status, body = self.call("GET", self._url(key), "download", missing=(404,))
+        if status == 404:
+            return False
+        link = json.loads(body).get("@microsoft.graph.downloadUrl")
+        if not link or _request("GET", link, {}, sink=sink)[0] != 200:     # pre-signed: no token
+            raise ObjError("OneDrive download failed")
         return True
 
     def delete(self, key):
-        r = self._run(["deletefile", self._path(key)])
-        if r.returncode not in (0, 3, 4):
-            self._fail("delete", r)
+        self.call("DELETE", self._url(key), "delete", ok=(204,), missing=(404,))
 
     def list(self, prefix):
-        r = self._run(["lsjson", "-R", "--files-only", "--no-modtime", "--no-mimetype", self._path(prefix)])
-        if r.returncode in (3, 4):
-            return []
-        if r.returncode:
-            self._fail("list", r)
-        return [x["Path"] for x in json.loads(r.stdout or b"[]")]
+        out, todo = [], [(prefix, "")]
+        while todo:
+            folder, rel = todo.pop()
+            url = self._url(folder, ":/children")
+            while url:
+                status, body = self.call("GET", url, "listing", missing=(404,))
+                if status == 404:
+                    break
+                data = json.loads(body)
+                for item in data.get("value", []):
+                    if "folder" in item:
+                        todo.append((f"{folder}/{item['name']}", f"{rel}{item['name']}/"))
+                    else:
+                        out.append(rel + item["name"])
+                url = data.get("@odata.nextLink")
+        return out
+
+
+def cloud_driver():
+    account = parse_account(config.CLOUD_ACCOUNT)
+    return {"gdrive": GDriveDriver, "dropbox": DropboxDriver, "onedrive": OneDriveDriver}[account["service"]](account)
 
 
 def driver(kind):
@@ -485,7 +581,7 @@ def driver(kind):
         raise ObjError("; ".join(wrong))
     if kind == "folder":
         return FolderDriver(config.STORE_DIR)
-    return {"s3": S3Driver, "webdav": WebDAVDriver, "rclone": RcloneDriver}[kind]()
+    return {"s3": S3Driver, "webdav": WebDAVDriver, "cloud": cloud_driver}[kind]()
 
 
 def full_key(*parts):

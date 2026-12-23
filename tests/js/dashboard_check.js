@@ -22,7 +22,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     if (url.startsWith("/api/dashboard/log")) return ok(fx.log);
     if (url === "/api/agent/models") { const b = JSON.parse(opts.body); modelReqs.push(b); return ok({ models: ["alpha-1", "beta-2", "gamma-3"], provider: b.provider }); }
     if (url === "/api/dashboard/action") { posts.push(JSON.parse(opts.body)); return ok({ ok: true, message: "done" }); }
-    if (url === "/api/cloud") return ok({ ok: true, redirect_uri: "https://x/connect/callback", services: [{ id: "drive", label: "Google Drive", own: true, paste: false, fields: [] }] });
+    if (url === "/api/cloud") return ok({ ok: true, services: [{ id: "gdrive", label: "Google Drive", need: [], help: "", help_url: "https://x" }] });
     return { ok: false, status: 404, json: async () => ({}) };
   };
   w.RCONSOLE_USER = "ark"; w.RCONSOLE_ADMIN = true; w.scrollTo = () => {};

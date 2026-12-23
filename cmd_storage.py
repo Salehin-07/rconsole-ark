@@ -8,8 +8,8 @@
     storage unpin <path>...
     storage sync                upload changes now                                   (admin)
     storage gc [--now]          remove pieces no file uses (left by stopped uploads) (admin)
-    storage mode <where>        host, github, s3, webdav, rclone or folder             (admin)
-    storage test <service>      check an s3, webdav, rclone or folder connection        (admin)
+    storage mode <where>        host, github, s3, webdav, cloud or folder             (admin)
+    storage test <service>      check an s3, webdav, cloud or folder connection        (admin)
     storage encrypt on|off      encrypt files in the repo (new files; see --rewrite)  (admin)
 
 Only your workspace and each system's /home, /srv and /data are kept in the repo; /root, /etc, /proc, /app
@@ -107,7 +107,7 @@ def cmd_storage(ctx, args):
         if sub == "test":
             kind = rest[0] if rest else config.STORAGE
             if kind not in config.REMOTE_PROVIDERS:
-                return "usage: storage test s3|webdav|rclone|folder"
+                return "usage: storage test s3|webdav|cloud|folder"
             ok, msg = objstore.selftest(kind)
             return f"storage test: {'OK' if ok else 'FAILED'}: {msg}"
         if sub == "mode":
@@ -123,4 +123,4 @@ def cmd_storage(ctx, args):
             ok2, m2 = gitstore.reencode()
             return f"encryption {rest[0]}: {m2}"
         return msg if not ok else f"encryption {rest[0]} for new files (add --rewrite to convert the stored ones)"
-    return "usage: storage [status | get <path> | pin <path> | unpin <path> | sync | gc [--now] | mode host|github|s3|webdav|rclone|folder | test <service> | encrypt on|off]"
+    return "usage: storage [status | get <path> | pin <path> | unpin <path> | sync | gc [--now] | mode host|github|s3|webdav|cloud|folder | test <service> | encrypt on|off]"
