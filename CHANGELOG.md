@@ -3,6 +3,18 @@
 All notable changes. The format follows [Keep a Changelog](https://keepachangelog.com/); versions follow
 [Semantic Versioning](https://semver.org/).
 
+## 1.10.0 — 2026-12-26
+
+### Added
+- **Apps (ra-apps).** Anyone can publish a GitHub repository `ra-app-<name>` with a `metadata.json`; admins install
+  it with `app install` or from Dashboard > Apps, which also lists published apps.
+- Apps can serve a page at `/<name>/`, add console commands and run in the background.
+- Library for writing apps: [rconsole-apps](https://github.com/Salehin-07/rconsole-apps), shipped with Rconsole.
+- Setting `RCONSOLE_APPS_TRUSTED`. App code and data are included in backups.
+
+### Changed
+- Dashboard > Apps now shows installed apps and the store above the published ports.
+
 ## 1.9.0 — 2026-12-23
 
 ### Added

@@ -1,0 +1,159 @@
+"""ra-apps: install, run, commands, safety and backup."""
+import io
+import json
+import shutil
+import tempfile
+import time
+import unittest
+import urllib.request
+import zipfile
+from pathlib import Path
+from unittest import mock
+
+import helpers  # noqa: F401
+
+import app as rapp
+import apps
+import auth
+import backup
+import exposure
+import interp
+import services
+import state
+
+EXAMPLE = {"name": "demo", "title": "Demo", "version": "1.0.0", "web": True, "commands": ["rademo"]}
+MAIN = '''import os
+from rconsole_apps import App
+app = App("demo")
+app.get("/")(lambda req: "hi " + req.prefix + " secret=" + str("RCONSOLE_PEPPER" in os.environ))
+app.command("rademo")(lambda args: print("ran", *args))
+app.run()
+'''
+
+
+def archive(meta=EXAMPLE, extra=()):
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        z.writestr("ra-app-demo-main/metadata.json", json.dumps(meta))
+        z.writestr("ra-app-demo-main/main.py", MAIN)
+        for name in extra:
+            z.writestr(name, "x")
+        z.comment = b"a" * 40
+    return buf.getvalue()
+
+
+class Apps(unittest.TestCase):
+    def setUp(self):
+        apps.clear()
+        services.clear()
+        exposure.clear()
+        auth.seed_defaults()
+        self.src = Path(tempfile.mkdtemp()) / "demo"
+        self.src.mkdir()
+        (self.src / "metadata.json").write_text(json.dumps(EXAMPLE))
+        (self.src / "main.py").write_text(MAIN)
+
+    def tearDown(self):
+        services.stop_all_processes()
+        services.clear()
+        exposure.clear()
+        apps.clear()
+        shutil.rmtree(self.src.parent, ignore_errors=True)
+
+    def test_install_run_update_remove(self):
+        ok, msg = apps.install(str(self.src), "ark")
+        self.assertTrue(ok, msg)
+        rec = apps.installed()["demo"]
+        self.assertEqual(exposure.get("demo")["port"], rec["port"])
+        self.assertFalse(exposure.get("demo")["public"])
+
+        services.tick()
+        page = None
+        for _ in range(100):
+            try:
+                page = urllib.request.urlopen(f"http://127.0.0.1:{rec['port']}/", timeout=1).read().decode()
+                break
+            except OSError:
+                time.sleep(0.1)
+        self.assertEqual(page, "hi /demo secret=False", services.logs("app-demo"))
+
+        state.new_session("ark")
+        tab = state.ensure_tab(state.get_session("ark"), "ark", "main")
+        out = interp.process(tab, "ark", True, "ark", "rademo one two")
+        self.assertIn("ran one two", out["output"])
+
+        (apps.app_dir("demo") / "data" / "keep").write_text("1")
+        ok, msg = apps.update("demo", "ark")
+        self.assertTrue(ok, msg)
+        self.assertEqual(apps.installed()["demo"]["port"], rec["port"])
+        names = [n for n, _ in backup.iter_files()]
+        for n in ("apps/apps.json", "apps/demo/data/keep", "apps/demo/code/main.py"):
+            self.assertIn(n, names)
+            self.assertTrue(backup._allowed(n))
+
+        ok, msg = apps.remove("demo")
+        self.assertTrue(ok, msg)
+        self.assertIsNone(exposure.get("demo"))
+        self.assertIsNone(services.get("app-demo"))
+        self.assertTrue((apps.app_dir("demo") / "data" / "keep").is_file())
+
+    def test_untrusted_owner_needs_yes(self):
+        with mock.patch.object(apps, "_download", return_value=archive()):
+            ok, msg = apps.install("stranger/demo", "ark")
+            self.assertFalse(ok)
+            self.assertTrue(msg.startswith("CONFIRM:"), msg)
+            self.assertEqual(apps.installed(), {})
+            ok, msg = apps.install("stranger/demo", "ark", yes=True)
+            self.assertTrue(ok, msg)
+            self.assertEqual(apps.installed()["demo"]["commit"], "a" * 40)
+
+    def test_bad_sources_and_archives(self):
+        for bad in ("a/b/c", "x;rm", ""):
+            self.assertFalse(apps.install(bad, "ark")[0])
+        with tempfile.TemporaryDirectory() as d:
+            with self.assertRaises(apps.AppError):
+                apps.unpack(archive(extra=["top/../../evil"]), d)
+        (self.src / "metadata.json").write_text(json.dumps({**EXAMPLE, "commands": ["ls"]}))
+        ok, msg = apps.install(str(self.src), "ark")
+        self.assertFalse(ok)
+        self.assertIn("already taken", msg)
+
+    def test_store_lists_only_valid_apps(self):
+        def repo(owner, name, stars=0):
+            return {"full_name": f"{owner}/{name}", "name": name, "owner": {"login": owner}, "stargazers_count": stars}
+
+        def fake(url):
+            if "/users/" in url:
+                return [repo("Salehin-07", "ra-app-demo"), repo("Salehin-07", "other")]
+            if "search" in url:
+                return {"items": [repo("stranger", "ra-app-demo", 9), repo("stranger", "ra-app-broken")]}
+            if "broken" in url:
+                raise ValueError("no metadata.json")
+            return EXAMPLE
+
+        apps.STORE_CACHE.unlink(missing_ok=True)
+        with mock.patch.object(apps, "_get_json", side_effect=fake):
+            listing, note = apps.store(refresh=True)
+        self.assertEqual([(a["owner"], a["trusted"]) for a in listing], [("Salehin-07", True), ("stranger", False)])
+        self.assertEqual(note, "")
+        with mock.patch.object(apps, "_get_json", side_effect=apps.AppError("limited")):
+            self.assertEqual(apps.store(refresh=True), (listing, "limited"))    # the old list is kept
+        apps._store_failed[:] = [0.0, ""]
+
+    def test_command_and_api_permissions(self):
+        auth.create_user("alice", "longenough1")
+        state.new_session("alice")
+        tab = state.ensure_tab(state.get_session("alice"), "alice", "main")
+        out = interp.process(tab, "alice", False, "alice", f"app install {self.src}")
+        self.assertIn("only admins", out["output"])
+        client = rapp.app.test_client()
+        self.assertEqual(client.get("/api/apps").status_code, 401)
+        with client.session_transaction() as s:
+            s["username"], s["last_activity"] = "alice", time.time()
+        with mock.patch.object(apps, "store", side_effect=AssertionError("admins only")):
+            body = client.get("/api/apps").get_json()
+        self.assertEqual((body["installed"], body["store"]), ([], []))
+
+
+if __name__ == "__main__":
+    unittest.main()

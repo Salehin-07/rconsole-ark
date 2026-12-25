@@ -2,6 +2,7 @@
 import os
 import shutil
 
+import apps
 import auth
 import commands
 import config
@@ -173,6 +174,7 @@ def cmd_rboot(ctx, args):
         shutil.rmtree(config.LOG_DIR, ignore_errors=True)
         exposure.clear()
         services.clear()
+        apps.clear()
     except Exception:
         pass
 

@@ -1,6 +1,6 @@
 # Rconsole features
 
-Every feature of Rconsole 1.9.0, by area. This is the **map**; the details live in
+Every feature of Rconsole 1.10.0, by area. This is the **map**; the details live in
 [COMMANDS.md](COMMANDS.md) (each command, option and example), [README.md](README.md) (setup, configuration,
 security model), [DEPLOY.md](DEPLOY.md) and [FREE_HOSTING.md](FREE_HOSTING.md). A test fails when a command exists
 that is not mentioned here or in COMMANDS.md.
@@ -136,6 +136,12 @@ persistent `/root`. You are `root` inside and can install anything; no host priv
 
 ---
 
+### Apps (ra-apps)
+
+`app` and Dashboard > Apps install apps that users publish as `ra-app-<name>` GitHub repositories: a page at
+`/<name>/`, console commands, or a background job. Apps are **not sandboxed**, so only admins install them.
+`RCONSOLE_APPS_TRUSTED` lists owners who need no `--yes`. See [docs/apps.md](docs/apps.md).
+
 ## 6. Free-tier survival
 
 Made for hosts that **sleep when idle and wipe the disk on every deploy** — see [FREE_HOSTING.md](FREE_HOSTING.md).
@@ -270,7 +276,7 @@ All through environment variables (`config.py`); the full table with defaults is
 | Server | `PORT`, `RCONSOLE_DATA_DIR`, `RCONSOLE_THREADS`, `RCONSOLE_LOG_LEVEL`, `RCONSOLE_SERVER`, `RCONSOLE_HOST`, `RCONSOLE_TRUST_PROXY`, `RCONSOLE_COOKIE_SECURE`, `RCONSOLE_ALLOWED_ORIGINS`, `RCONSOLE_PUBLIC_URL`, `RCONSOLE_RUN_AS_ROOT` |
 | Accounts and login | `RCONSOLE_SECRET`, `RCONSOLE_PEPPER`, `RCONSOLE_ADMIN_PASSWORD`, `RCONSOLE_MIN_PASSWORD`, `RCONSOLE_MAX_USERS`, `RCONSOLE_METRICS_INTERVAL`, `RCONSOLE_LOGIN_ATTEMPTS`, `RCONSOLE_LOGIN_LOCKOUT` |
 | Linux systems (VMs) | `RCONSOLE_VM`, `RCONSOLE_DEFAULT_MODE`, `RCONSOLE_DEFAULT_SYSTEM`, `RCONSOLE_ALLOW_USER_HOST`, `RCONSOLE_USER_VM_PROC`, `RCONSOLE_VM_PIDNS`, `RCONSOLE_HOST_HOME`, `RCONSOLE_VM_ROOTFS_URL`, `RCONSOLE_VM_ROOTFS_SHA256`, `RCONSOLE_VM_PROOT` |
-| Services and hosted apps | `RCONSOLE_SUPERVISOR` |
+| Services and hosted apps | `RCONSOLE_SUPERVISOR`, `RCONSOLE_APPS_TRUSTED` |
 | Files | `RCONSOLE_MAX_UPLOAD_MB`, `RCONSOLE_MAX_EXTRACT_MB` |
 | Staying awake | `RCONSOLE_KEEPALIVE`, `RCONSOLE_KEEPALIVE_INTERVAL`, `RCONSOLE_KEEPALIVE_EXTRA` |
 | Cluster (several instances as one) | `RCONSOLE_CLUSTER_KEY`, `RCONSOLE_CLUSTER_JOIN`, `RCONSOLE_CLUSTER_NAME`, `RCONSOLE_CLUSTER_ROLE`, `RCONSOLE_CLUSTER_MODE`, `RCONSOLE_CLUSTER_URL`, `RCONSOLE_CLUSTER_TAGS`, `RCONSOLE_CLUSTER_PRIORITY`, `RCONSOLE_CLUSTER_FAILOVER`, `RCONSOLE_CLUSTER_FILES`, `RCONSOLE_CLUSTER_FILES_MAX_MB` |

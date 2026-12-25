@@ -339,6 +339,46 @@
     } catch (e) { pre.textContent = "could not load"; }
   }
 
+  // ---------------------------------------------------------------- ra-apps (installed apps and the store)
+  async function appsSection() {
+    let d;
+    try { d = await (await api("/api/apps")).json(); } catch (e) { return []; }
+    if (!d || !Array.isArray(d.installed)) return [];
+    const link = (href, text) => h("a", { href, target: "_blank", rel: "noopener", style: "color:var(--blue)" }, text);
+    const install = async (source, extra = {}) => {
+      if (!(await ask({ title: "Install " + source + "?", ok: "Install",
+        body: "An app is not sandboxed: it can read and change everything this console can. Install only code you trust." }))) return;
+      act({ action: "app.install", source, yes: true, ...extra });
+    };
+    const rows = d.installed.map((a) => h("tr", {},
+      td([a.icon ? a.icon + " " : "", a.web ? link(`/${a.name}/`, a.title) : a.title, a.description ? h("div", { class: "sub" }, a.description) : null]),
+      td(a.version), td(a.commands.join(", ") || "-"),
+      td(a.service ? statePill(a.running ? "running" : a.enabled ? "starting" : "stopped") : statePill("ready")),
+      ADMIN ? td(h("div", { class: "row-actions" },
+        a.web ? btn(a.enabled ? "Stop" : "Start", () => act({ action: a.enabled ? "app.stop" : "app.start", name: a.name })) : null,
+        a.service ? btn("Logs", () => showLog("service", "", "app-" + a.name, a.title)) : null,
+        btn("Update", () => act({ action: "app.update", name: a.name }, { confirm: { title: "Update " + a.title + "?", body: "Fetches the newest code. Your data is kept.", ok: "Update" } })),
+        btn("Remove", () => act({ action: "app.remove", name: a.name }, { confirm: { title: "Remove " + a.title + "?", body: "The app's data is kept.", ok: "Remove" } }), "danger"))) : td("")));
+    const out = [h("h2", { class: "sec" }, "Installed apps"),
+      table(["App", "Version", "Commands", "State", ""], rows, "No apps installed yet.")];
+    if (!ADMIN) return out;
+    const have = new Set(d.installed.map((a) => a.name));
+    out.push(h("h2", { class: "sec" }, "App store ", h("small", {}, "GitHub repositories called ra-app-<name>")),
+      h("div", { class: "row-actions" },
+        btn("Install from GitHub", async () => {
+          const source = await askText({ title: "Install an app", body: "The GitHub owner and app name.", placeholder: "owner/name", ok: "Next" });
+          if (source) install(source.trim());
+        }),
+        btn("Refresh list", async () => { await api("/api/apps?refresh=1"); load(); }, "ghost")),
+      d.note ? h("p", { class: "hint" }, d.note) : null,
+      table(["App", "By", "#Stars", ""], d.store.map((a) => h("tr", {},
+        td([a.icon ? a.icon + " " : "", link(a.url, a.title), a.description ? h("div", { class: "sub" }, a.description) : null]),
+        td([a.owner, " ", h("span", { class: "pill " + (a.trusted ? "ok" : "warn") }, a.trusted ? "trusted" : "unreviewed")]),
+        td(a.stars, "num"),
+        td(have.has(a.name) ? "installed" : btn("Install", () => install(a.repo.split("/")[0] + "/" + a.name))))), "No apps published yet."));
+    return out;
+  }
+
   // ---------------------------------------------------------------- sections
   const VIEWS = {
     async overview(d) {
@@ -458,6 +498,7 @@
 
     async apps(d) {
       const out = [];
+      out.push(...(await appsSection()));
       out.push(h("h2", { class: "sec" }, "Exposed ports ", h("small", {}, "expose <port> <name>")));
       out.push(table(["Name", "Port", "Owner", "Access", "State", ""], d.exposures.map((e) => h("tr", {},
         td(h("a", { href: `/${e.name}/`, target: "_blank", rel: "noopener", style: "color:var(--blue)" }, `/${e.name}/`)), td(e.port, "num"), td(e.owner),
@@ -1202,7 +1243,7 @@
     },
 
     async apps(d) {
-      return [h("h2", { class: "sec" }, "Your published ports ", h("small", {}, "expose <port> <name>")),
+      return [...(await appsSection()), h("h2", { class: "sec" }, "Your published ports ", h("small", {}, "expose <port> <name>")),
         table(["Name", "Port", "Access", "State"], d.exposures.map((e) => h("tr", {},
           td(h("a", { href: `/${e.name}/`, target: "_blank", rel: "noopener", style: "color:var(--blue)" }, `/${e.name}/`)), td(e.port, "num"),
           td(h("span", { class: "pill " + (e.public ? "warn" : "") }, e.public ? "public" : "login required")),

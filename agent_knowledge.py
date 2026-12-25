@@ -49,6 +49,7 @@ Ubuntu's own chromium is a snap stub and cannot run here.
 ## Running things for the web
 - A server you start must listen on 127.0.0.1 or 0.0.0.0 on a port 1024-65535 (not the console's own port). Start long-running \
 programs with bash background=true while developing.
+- Apps (ra-apps): `app store`, `app install owner/name|folder`, `app list|update|remove|logs` (admins install). An app is a GitHub repo ra-app-<name> with metadata.json, written with the rconsole_apps library.
 - To make an app reachable: `expose <port> <name>` publishes it at https://<domain>/<name>/ behind the console login \
 (`--public` for admins). To keep it running across crashes and restarts use `service add <name> [--vm v] [--cwd dir] \
 [--env K=V] [--expose PORT:NAME [--public]] <command>` (service list/logs/start/stop/restart/rm). Frameworks need a prefix-aware base \

@@ -85,6 +85,7 @@ PAGES = [
     ("deploy", "Deploy anywhere", "Guides", "DEPLOY.md", "Render, Railway, Fly.io, VPS, Kubernetes and more."),
     ("vm", "Linux systems (VM)", "Guides", "docs/vm.md", "Debian, Ubuntu, Kali, Arch and Alpine per user."),
     ("hosting-apps", "Hosting apps", "Guides", "docs/hosting-apps.md", "expose and service."),
+    ("apps", "Apps (ra-apps)", "Guides", "docs/apps.md", "Install apps made by users, or write your own."),
     ("console", "Using the console", "Guides", "docs/console.md", "Line mode and real programs."),
     ("ai-agent", "AI agent and skills", "Guides", "docs/ai-agent.md", "sudo agent, providers, skills."),
     ("backup", "Backups and restore", "Guides", "docs/backup.md", "What is saved, what is not, and the limits."),

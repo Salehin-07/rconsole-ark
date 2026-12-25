@@ -1,5 +1,7 @@
 # rconsole — file structure
 
+`apps.py`, `cmd_app.py`, `apprunner.py` and `sdk/rconsole_apps/` install and run ra-apps (see docs/apps.md).
+
 ```
 rconsole/
 ├── app.py                  # Flask app: CSRF + auth guards, login throttling, confined file APIs, proxy, /ws

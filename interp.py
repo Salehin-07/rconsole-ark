@@ -7,6 +7,7 @@ via an explicit shell subprocess (real cwd, timeout, venv on PATH).
 import shlex
 import subprocess
 
+import apps
 import commands
 import jobs
 import sandbox
@@ -234,6 +235,12 @@ def _process(tab, username, is_admin, sid, raw, cols=None):
             except StopIteration as e:
                 return _normalize(e.value)
         return _normalize(result)
+
+    # A console command added by an installed ra-app (admins only: apps run on the host).
+    if is_admin and apps.command_for(name):
+        rest = host_cmd.split(None, 1)[1:]
+        host_cmd = " ".join(["@host", apps.command_line(apps.command_for(name), "--command", name), *rest])
+        tokens = ["@host", name, *args]
 
     # Everything else -> run on the real host shell.
     if bg:

@@ -125,7 +125,7 @@ history
 Prints your username.
 
 ### `version`
-Prints the rconsole version, e.g. `rconsole 1.9.0` (also in the first line of `help` and at `/healthz`).
+Prints the rconsole version, e.g. `rconsole 1.10.0` (also in the first line of `help` and at `/healthz`).
 `rconsole version` prints more (where it is installed, the last update).
 
 ### `cd`
@@ -476,6 +476,19 @@ expose rm myapp                   # stop exposing
   `expose` and on `service add … --expose PORT:NAME --public` (1.5.10).
 * Not supported: WebSockets through the proxy. Requests are buffered (not streamed) and time out after 30 s.
 * The console's own session cookie is never forwarded to your app.
+
+### `app`
+
+Install and run ra-apps (GitHub repositories named `ra-app-<name>`). See [docs/apps.md](docs/apps.md).
+
+| Command | What it does |
+| --- | --- |
+| `app store [word]` | published apps (admins) |
+| `app list` / `app info <name>` | what is installed |
+| `app install <name\|owner/name\|folder> [--public] [--yes]` | install (admins) |
+| `app update <name> [--yes]` | newest code, data kept (admins) |
+| `app remove <name> [--purge]` | uninstall (admins) |
+| `app start\|stop <name>` / `app logs <name>` | control a web app (admins) |
 
 ### `unexpose`
 Same as `expose rm`: `unexpose myapp` (several names allowed; `unexpose all` removes all of yours).

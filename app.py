@@ -32,6 +32,7 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 
 import bootstrap  # noqa: F401  (must be first: restores a backup before secrets are created)
 import agent_web
+import apps
 import auth
 import backup
 import cluster
@@ -702,6 +703,18 @@ def api_cloud():
         return _json_error("unknown step", 400)
     except (cloudconnect.ConnectError, objstore.ObjError) as e:
         return {"ok": False, "message": str(e)}
+
+
+@app.get("/api/apps")
+def api_apps():
+    """Installed ra-apps for everyone signed in; admins also get the store."""
+    who = _dash_who()
+    if not who:
+        return _json_error("unauthorized", 401)
+    admin = auth.is_admin(who)
+    resp = jsonify(apps.overview(admin, refresh=admin and request.args.get("refresh") == "1"))
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
 
 
 @app.post("/api/dashboard/action")

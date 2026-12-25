@@ -18,6 +18,7 @@ def cmd_help(ctx, args):
         ("version", "print the rconsole version"),
         ("rconsole update", "check for a new release and update (admins)"),
         ("expose <port> <name>", "publish a running server at /<name>/"),
+        ("app store | install", "add apps made by users (ra-apps)"),
         ("edit <file>", "built-in code editor (great on phones)"),
         ("fm [path]", "in-console file manager + editor"),
         ("vm [install|shell|run|mode]", "your personal Linux VM (root, apk add anything)"),

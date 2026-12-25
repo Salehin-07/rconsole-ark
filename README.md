@@ -11,7 +11,7 @@
 > 🧾 **What's new** → [CHANGELOG.md](CHANGELOG.md) ·
 > ⬇️ **Self-host from a release** → [Releases](../../releases)
 
-**Version 1.9.0** · MIT licensed · made by Md Abu Salehin
+**Version 1.10.0** · MIT licensed · made by Md Abu Salehin
 
 **Free to host. Linux environments (PRoot) with a terminal, a file manager and a code editor, in any browser, phone included.**
 
@@ -41,6 +41,8 @@ bot, a scraper, a queue worker or a website. Why it exists and the long feature 
 Be honest about the limits: free instances have about 512 MB RAM, restart when the provider decides, lose their disk unless
 you set up backups or repo storage, and the Linux environments are a compatibility layer, not a hard sandbox (one user id,
 separate PID namespaces where the host allows it). Designed for one person or a small team (default cap: 10 accounts).
+
+**Apps:** install user-made extensions from GitHub with `app install`, or [write your own](docs/apps.md).
 
 ## Quick start
 

@@ -186,6 +186,12 @@ def iter_files():
     if (d / "update" / "state.json").is_file():
         yield "update/state.json", d / "update" / "state.json"
     yield from _walk(d / "update" / "releases", "update/releases")
+    # ra-apps: the list, each app's code and data. Installed packages are rebuilt on the next start.
+    if (d / "apps" / "apps.json").is_file():
+        yield "apps/apps.json", d / "apps" / "apps.json"
+    for a in sorted((d / "apps").glob("*")):
+        for sub in ("code", "data"):
+            yield from _walk(a / sub, f"apps/{a.name}/{sub}")
     vm = d / "vm"
     try:
         users = [u for u in vm.iterdir() if u.is_dir() and u.name not in ("bin", "cache", "tmp")]
@@ -508,6 +514,8 @@ def _allowed(name):
         return True
     if parts[0] == "update":
         return name == "update/state.json" or (len(parts) >= 4 and parts[1] == "releases")
+    if parts[0] == "apps":
+        return name == "apps/apps.json" or (len(parts) >= 4 and parts[2] in ("code", "data"))
     if parts[0] == "vm" and len(parts) >= 4:
         return parts[3] in ("distro.json", "setup.json", "deps.json", "home")
     return False

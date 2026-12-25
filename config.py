@@ -34,6 +34,7 @@ Environment variables
                                ...), with ``RCONSOLE_BACKUP_TOKEN`` and a required
                                ``RCONSOLE_BACKUP_PASSPHRASE`` (backups are encrypted).
                                ``RCONSOLE_BACKUP_DIR`` backs up to a folder instead.
+``RCONSOLE_APPS_TRUSTED``     GitHub owners whose ra-apps need no extra confirmation (default ``Salehin-07``).
 ``RCONSOLE_MAX_USERS``         Account cap (default 10): this is for one person or a
                                small team.
 ``RCONSOLE_MAX_UPLOAD_MB``     Largest single file the file browser will accept (default 1024; big files are sent in parts).

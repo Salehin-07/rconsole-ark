@@ -21,6 +21,7 @@ import sys
 import threading
 import time
 
+import apps
 import auth
 import config
 import objstore
@@ -1091,6 +1092,24 @@ def perform(actor, action, data, ip=""):
     return ok, msg
 
 
+def _perform_app(actor, action, data):
+    name = str(data.get("name") or "")
+    yes = data.get("yes") is True
+    if action == "app.install":
+        source = str(data.get("source") or "")
+        ok, msg = apps.install(source, actor, public=data.get("public") is True, yes=yes)
+        return ok, msg, source
+    if action == "app.update":
+        ok, msg = apps.update(name, actor, yes=yes)
+    elif action == "app.remove":
+        ok, msg = apps.remove(name)
+    elif action in ("app.start", "app.stop"):
+        ok, msg = apps.set_enabled(name, actor, action == "app.start")
+    else:
+        ok, msg = False, "unknown action"
+    return ok, msg, name
+
+
 def _perform(actor, action, data):          # noqa: C901 - a flat dispatch table reads best
     if action.startswith(("settings.", "repo.")) or action == "server.restart":
         res = _perform_settings(actor, action, data)
@@ -1104,6 +1123,8 @@ def _perform(actor, action, data):          # noqa: C901 - a flat dispatch table
         res = _perform_agent(actor, action, data)
         if res is not None:
             return res
+    if action.startswith("app."):
+        return _perform_app(actor, action, data)
     user = _need(data, "username") or ""
     # ---- accounts
     if action == "user.create":
