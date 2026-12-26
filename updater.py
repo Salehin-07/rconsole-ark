@@ -74,8 +74,8 @@ DEPS_TIMEOUT = 900
 PROTECTED_TOP = {"data", ".venv", "venv", ".git", ".env", "__pycache__", ".ruff_cache", ".pytest_cache"}
 REQUIRED_FILES = ("app.py", "version.py", "requirements.txt", "commands.py", "updater.py",
                   "docker-entrypoint.sh", "Dockerfile")
-VERSION_RE = re.compile(r"^v?(\d+)\.(\d+)\.(\d+)(?:-(alpha|beta|rc)(?:\.(\d+))?)?$")
-VERSION_LINE = re.compile(r'^__version__\s*=\s*"(\d+\.\d+\.\d+(?:-(?:alpha|beta|rc)(?:\.\d+)?)?)"', re.M)
+VERSION_RE = re.compile(r"^v?(\d+)\.(\d+)\.(\d+)(?:-(alpha|beta|rc)(?:\.?(\d+))?)?$")
+VERSION_LINE = re.compile(r'^__version__\s*=\s*"(\d+\.\d+\.\d+(?:-(?:alpha|beta|rc)(?:\.?\d+)?)?)"', re.M)
 
 
 class UpdateError(Exception):

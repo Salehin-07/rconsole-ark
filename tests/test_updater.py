@@ -79,10 +79,10 @@ class UpdaterBase(unittest.TestCase):
 class PureFunctionTests(unittest.TestCase):
     def test_versions(self):
         self.assertEqual(updater.parse_version("v1.3.0"), updater.parse_version("1.3.0"))
-        order = ["1.9.9", "1.10.0-alpha", "1.10.0-alpha.2", "1.10.0-beta", "1.10.0-rc.1", "1.10.0", "1.10.1"]
+        order = ["1.9.9", "1.10.0-alpha", "1.10.0-alpha1", "1.10.0-alpha.2", "1.10.0-beta", "1.10.0-rc.1", "1.10.0", "1.10.1"]
         self.assertEqual(sorted(reversed(order), key=updater.parse_version), order)
         self.assertGreater(updater.parse_version("1.10.0"), updater.parse_version("1.9.9"))
-        for bad in ("1.3", "v1.3.0-rc1", "1.3.0-dev", "latest", "", None, "1.3.0.1"):
+        for bad in ("1.3", "v1.3.0-rc-1", "1.3.0-dev", "latest", "", None, "1.3.0.1"):
             self.assertIsNone(updater.parse_version(bad), bad)
 
     def test_checksum_lookup(self):

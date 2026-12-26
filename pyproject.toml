@@ -1,6 +1,6 @@
 [project]
 name = "rconsole"
-version = "1.10.0-alpha"
+version = "1.10.0-alpha1"
 description = "Simulated Linux console in the browser with hosted web apps"
 readme = "README.md"
 license = "MIT"
