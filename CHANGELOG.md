@@ -3,7 +3,7 @@
 All notable changes. The format follows [Keep a Changelog](https://keepachangelog.com/); versions follow
 [Semantic Versioning](https://semver.org/).
 
-## 1.10.0 — 2026-12-26
+## 1.10.0-alpha — 2026-12-26
 
 ### Added
 - **Apps (ra-apps).** Anyone can publish a GitHub repository `ra-app-<name>` with a `metadata.json`; admins install
@@ -12,6 +12,7 @@ All notable changes. The format follows [Keep a Changelog](https://keepachangelo
 - Store: other people's apps need the GitHub topic `rconsole-app`; logos, creator, docs, website and support links, tags, search. It opens from a saved list at once and
   renews in the background, reading only repositories that changed.
 - Library for writing apps (1.0.0-alpha): [rconsole-apps](https://github.com/Salehin-07/rconsole-apps), shipped with Rconsole.
+- `rconsole update` understands pre-release versions such as `1.10.0-alpha`.
 - Setting `RCONSOLE_APPS_TRUSTED`. App code and data are included in backups.
 
 ### Changed

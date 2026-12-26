@@ -74,8 +74,8 @@ DEPS_TIMEOUT = 900
 PROTECTED_TOP = {"data", ".venv", "venv", ".git", ".env", "__pycache__", ".ruff_cache", ".pytest_cache"}
 REQUIRED_FILES = ("app.py", "version.py", "requirements.txt", "commands.py", "updater.py",
                   "docker-entrypoint.sh", "Dockerfile")
-VERSION_RE = re.compile(r"^v?(\d+)\.(\d+)\.(\d+)$")
-VERSION_LINE = re.compile(r'^__version__\s*=\s*"(\d+\.\d+\.\d+)"', re.M)
+VERSION_RE = re.compile(r"^v?(\d+)\.(\d+)\.(\d+)(?:-(alpha|beta|rc)(?:\.(\d+))?)?$")
+VERSION_LINE = re.compile(r'^__version__\s*=\s*"(\d+\.\d+\.\d+(?:-(?:alpha|beta|rc)(?:\.\d+)?)?)"', re.M)
 
 
 class UpdateError(Exception):
@@ -88,9 +88,19 @@ class UpdateError(Exception):
 
 # --------------------------------------------------------------------------- versions
 def parse_version(text):
-    """``"v1.3.0"`` / ``"1.3.0"`` -> ``(1, 3, 0)``; anything else -> ``None``."""
+    """A sortable key for ``v1.3.0``, ``1.4.0-alpha`` or ``1.4.0-rc.2``; anything else -> ``None``.
+
+    A pre-release sorts before the final release of the same number."""
     m = VERSION_RE.match((text or "").strip())
-    return tuple(int(x) for x in m.groups()) if m else None
+    if not m:
+        return None
+    major, minor, patch, stage, number = m.groups()
+    return (int(major), int(minor), int(patch), 0 if stage else 1, stage or "", int(number or 0))
+
+
+def version_text(tag):
+    """``v1.4.0-alpha`` -> ``1.4.0-alpha``."""
+    return tag.strip().removeprefix("v")
 
 
 def read_version(root):
@@ -289,7 +299,7 @@ def _public_release():
         tag = (link.get("href") if link is not None else "").rsplit("/", 1)[-1]
         if not parse_version(tag):
             continue
-        ver = ".".join(map(str, parse_version(tag)))
+        ver = version_text(tag)
         notes = ""
         try:
             notes = _changelog_section(_get_bytes(f"{RAW}/{repo}/{tag}/CHANGELOG.md", "text/plain").decode("utf-8", "replace"), ver)
@@ -319,13 +329,13 @@ def check():
     ver = parse_version(tag)
     if not ver:
         raise UpdateError(f"the latest release has an unusable tag ({tag!r}); expected vX.Y.Z")
-    latest = ".".join(map(str, ver))
+    latest = version_text(tag)
     current = installed_version()
     assets = {a.get("name"): a for a in data.get("assets") or [] if isinstance(a, dict)}
     tar_name = f"rconsole-{latest}.tar.gz"
     return {
         "current": current, "latest": latest, "tag": tag,
-        "newer": ver > (parse_version(current) or (0, 0, 0)),
+        "newer": ver > (parse_version(current) or (0,)),
         "same": ver == parse_version(current),
         "notes": str(data.get("body") or ""), "published": str(data.get("published_at") or "")[:10],
         "url": str(data.get("html_url") or ""),

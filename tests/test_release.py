@@ -18,9 +18,7 @@ class ReleaseTests(unittest.TestCase):
         self.assertEqual(meta["project"]["version"], __version__)
 
     def test_version_is_semver(self):
-        parts = __version__.split(".")
-        self.assertEqual(len(parts), 3)
-        self.assertTrue(all(p.isdigit() for p in parts), __version__)
+        self.assertRegex(__version__, r"^\d+\.\d+\.\d+(-(alpha|beta|rc)(\.\d+)?)?$")
 
     def test_changelog_has_this_version(self):
         text = (ROOT / "CHANGELOG.md").read_text()

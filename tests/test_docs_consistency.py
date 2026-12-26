@@ -124,7 +124,10 @@ class FactsTests(unittest.TestCase):
         self.assertIn(f"rconsole {__version__}", read("COMMANDS.md"))
         self.assertTrue(read("CHANGELOG.md").split("## ")[1].startswith(__version__))
         lock = read("uv.lock")
-        self.assertRegex(lock, rf'name = "rconsole"\nversion = "{re.escape(__version__)}"')
+        # uv writes a pre-release in its short form: 1.10.0-alpha -> 1.10.0a0
+        locked = re.sub(r"-(alpha|beta|rc)\.?(\d*)", lambda m: {"alpha": "a", "beta": "b", "rc": "rc"}[m[1]] + (m[2] or "0"),
+                        __version__)
+        self.assertRegex(lock, rf'name = "rconsole"\nversion = "{re.escape(locked)}"')
 
     def test_python_version(self):
         req = re.search(r'requires-python = ">=(\d+\.\d+)"', read("pyproject.toml")).group(1)
