@@ -312,7 +312,7 @@ All through environment variables (`config.py`); the full table with defaults is
 | Services per user | 10 |
 | Exposures per user | 20 (ports 1024–65535) |
 | Captured command output | 60 s; `vm run` 90 s |
-| Proxy request | 30 s, buffered, no WebSockets |
+| Proxy request | streamed over 1 MB, 120 s idle timeout, no WebSockets |
 | Upload per file | 64 MB (`RCONSOLE_MAX_UPLOAD_MB`) |
 | Extracted size per archive | 2048 MB (`RCONSOLE_MAX_EXTRACT_MB`); 200,000 entries |
 | Items per compress | 500; one compress / extract job per user at a time |

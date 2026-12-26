@@ -18,7 +18,8 @@ def environment(name, rec, site):
     code = apps.app_dir(name) / "code"
     paths = [str(code), str(apps.SDK_DIR)] + ([str(site)] if site else [])
     env.update(PYTHONPATH=os.pathsep.join(paths), PYTHONUNBUFFERED="1", RA_APP_NAME=name,
-               RA_APP_DATA=str(data), RA_APP_PREFIX=f"/{name}" if rec["web"] else "")
+               RA_APP_DATA=str(data), RA_APP_WORKSPACE=str(config.WORKSPACE_DIR),
+               RA_APP_PREFIX=f"/{name}" if rec["web"] else "")
     if rec.get("port"):
         env.update(RA_APP_PORT=str(rec["port"]), PORT=str(rec["port"]), HOST="127.0.0.1")
     return env

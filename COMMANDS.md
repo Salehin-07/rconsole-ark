@@ -474,7 +474,7 @@ expose rm myapp                   # stop exposing
   by older versions get rewriting too.
 * `--public` (admins only) removes the login requirement for that name — handy for webhooks and demos. It works on
   `expose` and on `service add … --expose PORT:NAME --public` (1.5.10).
-* Not supported: WebSockets through the proxy. Requests are buffered (not streamed) and time out after 30 s.
+* The proxy streams uploads and downloads over 1 MB (responses need a `Content-Length`; rewritten HTML/CSS is still buffered). No WebSockets. It gives up if the app is silent for 120 seconds.
 * The console's own session cookie is never forwarded to your app.
 
 ### `app`

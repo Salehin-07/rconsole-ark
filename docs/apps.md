@@ -67,5 +67,10 @@ app.run()
 
 ## Limits
 
-No WebSockets; a request times out after 30 seconds; the proxy holds each request and response in memory,
-so very large files are a problem on small hosts.
+The proxy streams uploads and downloads over 1 MB (responses need a `Content-Length`; rewritten HTML/CSS is still buffered). No WebSockets. It gives up if the app is silent for 120 seconds.
+
+## Files the user can see
+
+`RA_APP_DATA` is private to the app. `RA_APP_WORKSPACE` is the folder the file manager and host shell show: put files there that people should copy in or out.
+
+With repo storage on, a large file there may be a placeholder starting with `#RCONSOLE-REMOTE-FILE`. To get the real file, answer a GET with status 409 and the header `X-Rconsole-Hydrate: <URL-quoted path inside the workspace>`; Rconsole fetches it and repeats the request once.

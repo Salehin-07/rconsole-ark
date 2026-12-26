@@ -69,7 +69,7 @@ up to 60 s (reset after a minute of stable running), and never gives up on its o
 ## The reverse proxy
 
 `expose` publishes a local port at `https://<domain>/<name>/` for logged-in users. The proxy is HTTP only: requests are
-buffered with a **30 second timeout**, **WebSocket upgrades are not proxied**, and the proxy sends `X-Forwarded-Prefix`,
+streamed when over 1 MB, with a **120 second idle timeout**, **WebSocket upgrades are not proxied**, and the proxy sends `X-Forwarded-Prefix`,
 `-Host` and `-Proto`. See the [hosting guide](../README.md#hosting-web-apps) for framework notes.
 
 ## Shutdown

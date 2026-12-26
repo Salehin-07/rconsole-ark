@@ -137,7 +137,8 @@ def optimize_response(resp):
         resp.headers.setdefault("Strict-Transport-Security", "max-age=31536000")
 
     # Never touch the websocket upgrade or already-compressed payloads.
-    if resp.status_code == 101 or resp.headers.get("Content-Encoding"):
+    if (resp.status_code == 101 or resp.headers.get("Content-Encoding")
+            or (resp.is_streamed and request.endpoint != "static")):
         return resp
 
     accept = request.headers.get("Accept-Encoding", "")
@@ -790,7 +791,32 @@ def _rewrite_location(loc, port, prefix):
     return loc
 
 
-def _proxy_to(port, rest, label, prefix, rewrite=False):
+class _Sized:
+    """A request body of known length, so requests streams it with a Content-Length."""
+
+    def __init__(self, stream, size):
+        self.read, self.size = stream.read, size
+
+    def __len__(self):
+        return self.size
+
+
+def _hydrate_for_app(value):
+    """An app met a repo-storage placeholder and asked for the real file (workspace-relative, URL-quoted)."""
+    from urllib.parse import unquote
+
+    import gitstore
+    key = gitstore.key_for(config.WORKSPACE_DIR / unquote(value))
+    if not key or not key.startswith("host/"):
+        return False
+    try:
+        return gitstore.hydrate([key]) > 0
+    except (gitstore.StoreError, OSError) as e:
+        app.logger.warning("could not fetch %s for an app: %s", key, type(e).__name__)
+        return False
+
+
+def _proxy_to(port, rest, label, prefix, rewrite=False, hydrated=False):
     """Forward the current request to ``127.0.0.1:<port>/<rest>`` and relay the reply."""
     url = f"http://127.0.0.1:{port}/{rest}"
     headers = {k: v for k, v in request.headers.items() if k.lower() not in _HOP_BY_HOP}
@@ -801,17 +827,20 @@ def _proxy_to(port, rest, label, prefix, rewrite=False):
     headers["X-Forwarded-For"] = request.remote_addr or ""
     if rewrite:
         headers["Accept-Encoding"] = "identity"        # we must read the body as text
-    body = request.get_data()
+    # Big or unknown-size uploads are streamed, so they never sit in memory (and are sent only once).
+    size = request.content_length
+    big = size is not None and size > 1024 * 1024
+    body = _Sized(request.stream, size) if big else request.get_data()
     # Connection-refused means nothing was processed, so retrying is always
     # safe (a freshly launched app needs a moment to bind its port). Timeouts
     # and other errors are not retried: the request may have run.
     resp = None
     last_err = None
-    for _ in range(8):
+    for _ in range(1 if big else 8):
         try:
             resp = _upstream().request(
                 request.method, url, params=list(request.args.items(multi=True)), data=body,
-                headers=headers, cookies=_forward_cookies(), timeout=30,
+                headers=headers, cookies=_forward_cookies(), timeout=(5, 120), stream=True,
                 allow_redirects=False,
             )
             break
@@ -827,8 +856,12 @@ def _proxy_to(port, rest, label, prefix, rewrite=False):
     if resp is None:
         app.logger.warning("proxy %s failed: %s", label, last_err)
         abort(502)
+    want = resp.headers.get("X-Rconsole-Hydrate")
+    if want and not hydrated and request.method == "GET" and _hydrate_for_app(want):
+        resp.close()
+        return _proxy_to(port, rest, label, prefix, rewrite, hydrated=True)
     excluded = {"content-length", "content-encoding", "transfer-encoding",
-                "connection", "server", "keep-alive"}
+                "connection", "server", "keep-alive", "x-rconsole-hydrate"}
     out_headers = []
     for k, v in resp.raw.headers.items():
         if k.lower() in excluded:
@@ -836,10 +869,19 @@ def _proxy_to(port, rest, label, prefix, rewrite=False):
         if k.lower() == "location":
             v = _rewrite_location(v, port, prefix)
         out_headers.append((k, v))
-    content = resp.content
     ctype = (resp.headers.get("Content-Type") or "").lower()
+    length = resp.headers.get("Content-Length") or ""
+    plain = not resp.headers.get("Content-Encoding")
     if rewrite and any(t in ctype for t in _REWRITE_TYPES):
-        content = _rewrite_body(content, resp.encoding, prefix)
+        content = _rewrite_body(resp.content, resp.encoding, prefix)
+    elif plain and length.isdigit() and int(length) > 1024 * 1024:
+        out_headers.append(("Content-Length", length))
+        out = Response(resp.iter_content(65536), status=resp.status_code, headers=out_headers,
+                       direct_passthrough=True)
+        out.call_on_close(resp.close)
+        return out
+    else:
+        content = resp.content
     return Response(content, status=resp.status_code, headers=out_headers)
 
 
