@@ -69,6 +69,8 @@ VM = "vm"
 
 ROOTFS_DIRNAME = "rootfs"
 HOME_DIRNAME = "home"
+APPS_DIRNAME = "apps"               # <vm>/apps is mounted at /home/apps inside the VM
+VM_APPS = "/home/apps"
 READY_MARKER = ".ready"
 VM_HOME = "/root"                  # the VM user's $HOME (what `cd ~` goes to)
 VM_START = "/home"                 # where a VM terminal/command starts when no directory is given
@@ -324,6 +326,12 @@ def rootfs_path(sid, vm=None):
 
 def home_path(sid, vm=None):
     return vm_dir(sid, vm or _any_vm(sid)) / HOME_DIRNAME
+
+
+def mount_point(sid, vm):
+    """Make sure the guest has a ``/home/apps`` folder for the VM's apps to appear in."""
+    spot = resolve_in_root(rootfs_path(sid, vm), VM_APPS)[0]
+    spot.mkdir(parents=True, exist_ok=True)
 
 
 def supported():
@@ -1139,6 +1147,11 @@ def sync_guest_tools(sid, vm=None):
             link = dest_dir / alias
             if not link.exists() and not link.is_symlink():
                 link.symlink_to("rfetch")
+        if (vm_dir(sid, vm or _any_vm(sid)) / APPS_DIRNAME).is_dir():
+            import apps
+            name = vm or _any_vm(sid)
+            mount_point(sid, name)
+            apps.sync_vm(sid, name)
         # VMs created before `.hushlogin` was seeded get it exactly once; after
         # that it is the user's file (deleting it brings the banner back for good).
         home = home_path(sid, vm)
@@ -1309,6 +1322,8 @@ def reset(sid, vm=None, keep_home=True):
     shutil.rmtree(base / (ROOTFS_DIRNAME + ".new"), ignore_errors=True)
     if not keep_home:
         shutil.rmtree(base, ignore_errors=True)
+        import apps
+        apps.forget_system(sid, vm)
     _clear_install(sid, vm)
     if state.get_vm(sid) == vm:
         state.set_vm(sid, None)
@@ -1643,6 +1658,9 @@ def _proot_prefix(sid, vm, cwd, admin, extra_binds=(), own_pidns=False):
         argv += ["-b", f"{devnet}:/dev/net"]
     except OSError:
         pass
+    apps_dir = vm_dir(sid, vm) / APPS_DIRNAME
+    if apps_dir.is_dir():
+        argv += ["-b", f"{apps_dir}:{VM_APPS}"]
     for host_path, guest_path in extra_binds:
         argv += ["-b", f"{host_path}:{guest_path}"]
     argv += ["-w", cwd or VM_START]
@@ -1798,6 +1816,7 @@ class FsView:
     """A path namespace: the whole host, or a VM's root filesystem."""
 
     def __init__(self, root=None, binds=None):
+        self.guard = None               # set by the file manager (apps.FileGuard)
         self.root = Path(root) if root else None
         self.binds = dict(binds or {})
 
@@ -1807,6 +1826,25 @@ class FsView:
 
     def host(self, path, cwd=None, follow_last=True):
         """Map a (possibly relative) view path to a real host ``Path``."""
+        found = self._host(path, cwd, follow_last)
+        if self.guard and self.guard.state(self.real(found, follow_last)) == "closed":
+            raise SandboxError("this app does not share that with the file manager")
+        return found
+
+    @staticmethod
+    def real(path, follow_last=True):
+        if follow_last:
+            return os.path.realpath(path)
+        head, tail = os.path.split(os.fspath(path))
+        return os.path.join(os.path.realpath(head), tail)
+
+    def whole(self, path):
+        """Refuse an action on a folder's whole content when part of it is private to an app."""
+        if self.guard and not self.guard.whole(self.real(path, False)):
+            raise SandboxError("that folder holds app files the file manager may not touch")
+        return path
+
+    def _host(self, path, cwd, follow_last):
         path = (path or "").strip()
         if self.root is None:
             p = path if os.path.isabs(path) else os.path.join(cwd or state.default_cwd(), path)
@@ -1841,7 +1879,11 @@ class FsView:
 
 def _binds(sid, vm):
     """Directories mounted into the VM: guest path -> host directory."""
-    return {VM_HOME: home_path(sid, vm)}
+    binds = {VM_HOME: home_path(sid, vm)}
+    apps_dir = vm_dir(sid, vm) / APPS_DIRNAME
+    if apps_dir.is_dir():
+        binds[VM_APPS] = apps_dir
+    return binds
 
 
 def fs(sid, forced=None):

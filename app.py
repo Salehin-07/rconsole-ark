@@ -1030,7 +1030,9 @@ def api_close_tab():
 def _fs_view():
     """Return ``(view, None)`` or ``(None, error_response)``."""
     try:
-        return sandbox.fs(session["username"]), None
+        view = sandbox.fs(session["username"])
+        view.guard = apps.FileGuard()
+        return view, None
     except sandbox.NeedVmChoice as need:
         msg = ("no system installed yet — install one from the target menu" if need.empty
                else "several systems installed — choose one from the target menu")
@@ -1168,6 +1170,8 @@ def api_dir():
                 if len(entries) >= MAX_DIR_ENTRIES:
                     truncated = True
                     break
+                if view.guard and view.guard.state(view.real(e.path)) == "closed":
+                    continue
                 try:
                     is_dir = e.is_dir()
                     st = e.stat()
@@ -1232,6 +1236,7 @@ def api_fs():
                 return {"ok": False, "error": "not a directory"}, 400
             if p.parent == p or (view.root is not None and p == view.host("/")):
                 return {"ok": False, "error": "refusing to delete a filesystem root"}, 400
+            view.whole(p)
             shutil.rmtree(p)
             return {"ok": True, "path": view.virt(p)}
         if action == "delete_many":
@@ -1241,7 +1246,7 @@ def api_fs():
             for raw, p in zip(data["paths"], paths):
                 if _is_fs_root(view, p):
                     return {"ok": False, "error": "refusing to delete a filesystem root"}, 400
-                doomed.append(p)
+                doomed.append(view.whole(p))
             deleted, failed = fileops.delete_paths(doomed)
             for f in failed:
                 f["path"] = _virt_nofollow(view, f["path"])
@@ -1255,6 +1260,7 @@ def api_fs():
             dst = _map(view, dst_in, follow_last=False)
             if not os.path.lexists(src):
                 return {"ok": False, "error": f"no such file: {view.virt(src)}"}, 404
+            view.whole(src)
             os.rename(src, dst)
             return {"ok": True, "path": view.virt(dst)}
         return {"ok": False, "error": f"unknown action: {action}"}, 400
@@ -1374,6 +1380,7 @@ def api_download():
         if p.is_dir():
             if p.parent == p or (view.root is not None and p == view.host("/")):
                 return {"error": "download a folder inside the root, not the root itself"}, 400
+            view.whole(p)
             _need(p, recursive=True)
             name = (p.name or "folder") + ".zip"
             resp = Response(_zip_stream(str(p), p.name or "folder"), mimetype="application/zip")
@@ -1721,7 +1728,10 @@ def api_archive_start():
         if len(folders) != 1:
             return {"ok": False, "error": "all items must be in the same folder"}, 400
         folder = folders.pop()
+        if view.guard and view.guard.state(view.real(folder)) != "open":
+            view.whole(folder)
         for p in items:
+            view.whole(p)
             if not os.path.lexists(p):
                 return {"ok": False, "error": f"no such file: {view.virt(p.parent)}/{p.name}"}, 404
     except ValueError as e:
@@ -1959,6 +1969,7 @@ def start_background_tasks():
             started.append("cluster")
         if keepalive.start_background():
             started.append("keepalive")
+        apps.ensure_home()                      # /home/apps (again after a restore on a blank disk)
         if backup.start_background():
             started.append("backup")
         import gitstore

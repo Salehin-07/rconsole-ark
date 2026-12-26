@@ -206,6 +206,10 @@ def iter_files():
                 if (v / meta).is_file():
                     yield f"{base}/{meta}", v / meta
             yield from _walk(v / "home", f"{base}/home")
+            for a in sorted((v / "apps").glob("*")):
+                for sub in ("code", "data"):
+                    if not (a.is_symlink() or (a / sub).is_symlink()):     # the VM must not point us elsewhere
+                        yield from _walk(a / sub, f"{base}/apps/{a.name}/{sub}")
 
 
 def _walk(root, arc_root):
@@ -519,6 +523,8 @@ def _allowed(name):
     if parts[0] == "apps":
         return name in ("apps/apps.json", "apps/kept.json") or (len(parts) >= 4 and parts[2] in ("code", "data"))
     if parts[0] == "vm" and len(parts) >= 4:
+        if parts[3] == "apps":
+            return len(parts) >= 7 and parts[5] in ("code", "data")
         return parts[3] in ("distro.json", "setup.json", "deps.json", "home")
     return False
 

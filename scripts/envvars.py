@@ -202,6 +202,8 @@ VARS = [
     # ---- mcp -----------------------------------------------------------------------------------
     ("services", "RCONSOLE_APPS_TRUSTED", "`Salehin-07`",
      "Comma-separated GitHub owners whose `ra-app-*` repositories install without `--yes`.", "all"),
+    ("services", "RCONSOLE_APPS_HOME", "`/home/apps`",
+     "Where host apps appear: a link to the apps folder in the data directory.", "all"),
     ("mcp", "RCONSOLE_MCP", "`0` (off)",
      "Switch the MCP server on: AI agents (Claude Code, Codex, OpenCode, ...) can then work here at `/mcp` with a "
      "token you make in Dashboard > AI agents (MCP). Off, `/mcp` answers 404.", "all"),

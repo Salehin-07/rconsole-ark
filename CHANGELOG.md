@@ -3,6 +3,17 @@
 All notable changes. The format follows [Keep a Changelog](https://keepachangelog.com/); versions follow
 [Semantic Versioning](https://semver.org/).
 
+## 1.10.1 — 2026-12-27
+
+### Added
+- Apps can be installed inside a VM. `app install` and Dashboard > Apps install on the system you are on; `--host` or `--vm=<name>` choose another.
+- `files` in `metadata.json`: nothing, the data folder, or a list of folders and files that the file manager may open. Vendored app library 1.0.1.
+
+### Changed
+- Apps live in `/home/apps/<name>/`. Installed apps are moved there (the files stay on the persistent disk). **Redeploy** to get the `/home/apps` link: `rconsole update` alone cannot create it.
+- The file manager does not show an app's files unless the app shares them.
+- `app install` follows your current system; before, it always used the host.
+
 ## 1.10.0 — 2026-12-26
 
 The first final release of apps.

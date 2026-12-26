@@ -102,6 +102,7 @@ Other secrets are different: values you save with `sudo env` or `service add --e
 |---|---|---|
 | `RCONSOLE_SUPERVISOR` | `1` | Run the `service` supervisor. |
 | `RCONSOLE_APPS_TRUSTED` | `Salehin-07` | Comma-separated GitHub owners whose `ra-app-*` repositories install without `--yes`. |
+| `RCONSOLE_APPS_HOME` | `/home/apps` | Where host apps appear: a link to the apps folder in the data directory. |
 
 ### Files
 

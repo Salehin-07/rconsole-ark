@@ -13,9 +13,9 @@ import config
 def environment(name, rec, site):
     env = {k: v for k, v in os.environ.items()
            if not k.startswith("RCONSOLE_") and k not in config.SECRET_ENV_VARS}
-    data = apps.app_dir(name) / "data"
+    data = apps.host_dir(name) / "data"
     data.mkdir(parents=True, exist_ok=True)
-    code = apps.app_dir(name) / "code"
+    code = apps.host_dir(name) / "code"
     paths = [str(code), str(apps.SDK_DIR)] + ([str(site)] if site else [])
     env.update(PYTHONPATH=os.pathsep.join(paths), PYTHONUNBUFFERED="1", RA_APP_NAME=name,
                RA_APP_DATA=str(data), RA_APP_WORKSPACE=str(config.WORKSPACE_DIR),
@@ -34,12 +34,15 @@ def main(argv):
     if not rec:
         print(f"app '{name}' is not installed", file=sys.stderr)
         return 127
+    if apps.system_of(rec) != apps.HOST:
+        print(f"{name} is installed on {apps.system_of(rec)}; run it there", file=sys.stderr)
+        return 1
     try:
         site = apps.ensure_deps(name, rec)
     except (apps.AppError, OSError) as e:
         print(f"{name}: {e}", file=sys.stderr)
         return 1
-    code = apps.app_dir(name) / "code"
+    code = apps.host_dir(name) / "code"
     if args[:1] != ["--command"]:
         os.chdir(code)                 # a command keeps the user's directory, a service starts in the app's
     cmd = [sys.executable, str(code / rec["entry"]), *args]

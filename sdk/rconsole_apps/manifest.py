@@ -62,6 +62,29 @@ def logo_src(logo, repo="", ref=""):
     return f"https://raw.githubusercontent.com/{repo}/{ref or 'HEAD'}/{quote(logo)}"
 
 
+def _files(data):
+    """``files``: what the console's file manager may open, as paths inside ``/home/apps/<name>/``.
+
+    Missing or false: nothing. True: the data folder. A list: exactly those folders or files."""
+    value = data.get("files")
+    if value is None or value is False:
+        return []
+    if value is True:
+        return ["data"]
+    if not isinstance(value, list) or len(value) > 50:
+        raise ManifestError("'files' must be true, false or a list of up to 50 paths like \"data/uploads\"")
+    out = []
+    for item in value:
+        parts = item.split("/") if isinstance(item, str) else []
+        parts = [p for p in parts if p not in ("", ".")]
+        if not parts or item.startswith("/") or "\\" in item or ".." in parts or len(item) > 200:
+            raise ManifestError("every entry of 'files' must be a path inside the app, like \"data/uploads\"")
+        path = "/".join(parts)
+        if path not in out:
+            out.append(path)
+    return out
+
+
 def validate(data, repo=None):
     """Check a parsed metadata.json and return a normalised copy.
 
@@ -111,6 +134,7 @@ def validate(data, repo=None):
             "rconsole": _text(data, "rconsole", 20),
             "name": name, "entry": entry, "web": web, "commands": commands, "background": background,
             "requirements": [r.strip() for r in reqs],
+            "files": _files(data),
             "title": _text(data, "title", 60) or name,
             "version": _text(data, "version", 20) or "0.0.0",
             "description": _text(data, "description", 300),

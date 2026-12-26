@@ -1097,7 +1097,10 @@ def _perform_app(actor, action, data):
     yes = data.get("yes") is True
     if action == "app.install":
         source = str(data.get("source") or "")
-        ok, msg = apps.install(source, actor, public=data.get("public") is True, yes=yes)
+        system = str(data.get("system") or "") or sandbox.current_target(actor)
+        if not system or not (system == "host" or system.startswith("vm:")):
+            return False, "choose where to install it: the host or a VM", source
+        ok, msg = apps.install(source, actor, public=data.get("public") is True, yes=yes, system=system)
         return ok, msg, source
     if action == "app.update":
         ok, msg = apps.update(name, actor, yes=yes)

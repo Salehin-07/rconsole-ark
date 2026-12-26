@@ -344,7 +344,7 @@
   // the store is not sent again (?have=), logos are not reloaded and the search box keeps its text.
   const STORE_PAGE = 24;
   const logos = new Map();
-  const apc = { stamp: "", list: [], query: "", shown: STORE_PAGE };
+  const apc = { stamp: "", list: [], query: "", shown: STORE_PAGE, target: "" };
   const extLink = (href, text) => h("a", { href, target: "_blank", rel: "noopener noreferrer", style: "color:var(--blue)" }, text);
   function appLogo(where, a) {
     const fallback = () => h("span", { class: "app-logo", "aria-hidden": "true" }, a.icon || (a.title || a.name).slice(0, 1).toUpperCase());
@@ -369,7 +369,7 @@
   async function installApp(source) {
     if (!(await ask({ title: "Install " + source + "?", ok: "Install",
       body: "An app is not sandboxed: it can read and change everything this console can. Install only code you trust." }))) return;
-    act({ action: "app.install", source, yes: true });
+    act({ action: "app.install", source, yes: true, system: apc.target });
   }
   async function uninstallApp(a) {
     const keep = await dialog({ ico: "alert", title: "Uninstall " + a.title + "?", danger: true,
@@ -381,7 +381,7 @@
   function installedBox(apps) {
     const rows = apps.map((a) => h("tr", {},
       appCell("installed", a, a.web ? `/${a.name}/` : ""),
-      td(a.version), td(a.commands.join(", ") || "-"),
+      td(a.version), td(a.system || "host"), td(a.commands.join(", ") || "-"),
       td(a.service ? statePill(a.running ? "running" : a.enabled ? "starting" : "stopped") : statePill("ready")),
       ADMIN ? td(h("div", { class: "row-actions" },
         a.web ? btn(a.enabled ? "Stop" : "Start", () => act({ action: a.enabled ? "app.stop" : "app.start", name: a.name })) : null,
@@ -389,7 +389,22 @@
         btn("Update", () => act({ action: "app.update", name: a.name }, { confirm: { title: "Update " + a.title + "?", body: "Fetches the newest code. Your data is kept.", ok: "Update" } })),
         btn("Uninstall", () => uninstallApp(a), "danger"))) : td("")));
     return h("div", {}, h("h2", { class: "sec" }, "Installed apps"),
-      table(["App", "Version", "Commands", "State", ""], rows, "No apps installed yet."));
+      table(["App", "Version", "System", "Commands", "State", ""], rows, "No apps installed yet."));
+  }
+  // Where the next install goes. It starts on the system the console is on.
+  function targetPicker() {
+    const list = apc.targets || [];
+    const pick = h("select", { "aria-label": "Install on", title: "Install on", onchange: (e) => { apc.target = e.target.value; } },
+      list.map((t) => h("option", { value: t }, "Install on " + (t === "host" ? "host" : t.slice(3)))));
+    pick.value = apc.target;
+    return list.length > 1 ? pick : null;
+  }
+  async function loadTargets() {
+    try {
+      const t = await (await api("/api/targets")).json();
+      apc.targets = (t.targets || []).map((x) => x.id || x);
+      if (!apc.targets.includes(apc.target)) apc.target = apc.targets.includes(t.current) ? t.current : "";
+    } catch (e) { apc.targets = []; apc.target = ""; }
   }
   function storeBox(note, loading) {
     const have = new Set(apc.installed.map((a) => a.name));
@@ -411,7 +426,7 @@
     search.value = apc.query;
     draw();
     return h("div", {}, h("h2", { class: "sec" }, "App store ", h("small", {}, "ra-app-<name> repositories with the topic rconsole-app")),
-      h("form", { class: "inline", onsubmit: (e) => e.preventDefault() }, search,
+      h("form", { class: "inline", onsubmit: (e) => e.preventDefault() }, search, targetPicker(),
         btn("Install from GitHub", async () => {
           const source = await askText({ title: "Install an app", body: "The GitHub owner and app name.", placeholder: "owner/name", ok: "Next" });
           if (source) installApp(source.trim());
@@ -428,7 +443,8 @@
     const mine = JSON.stringify(d.installed);
     if (mine !== apc.mine) { apc.mine = mine; apc.mineEl = installedBox(d.installed); }
     if (!ADMIN) return [apc.mineEl];
-    const sig = JSON.stringify([apc.stamp, d.note, d.loading, d.installed.map((a) => a.name)]);
+    await loadTargets();
+    const sig = JSON.stringify([apc.stamp, d.note, d.loading, d.installed.map((a) => a.name), apc.targets]);
     if (sig !== apc.sig) { apc.sig = sig; apc.storeEl = storeBox(d.note, d.loading); }
     return [apc.mineEl, apc.storeEl];
   }

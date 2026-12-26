@@ -17,16 +17,46 @@ app uninstall notes --keep-data   # keeps the data for a later reinstall
 
 The same actions are under Dashboard > Apps.
 
+## Where it is installed
+
+On the system you are on: the host, or the VM you are using. To choose another:
+
+```bash
+app install someone/notes --host
+app install someone/notes --vm=debian
+```
+
+In Dashboard > Apps, pick it next to the search box. A VM needs Python first (`vm setup python`), and its
+apps belong to the VM's owner. To move an app, uninstall it with `--keep-data` and install it on the other
+system: the data moves with it.
+
+Every app lives in `/home/apps/<name>/` of its system (`code`, `data`, and `site` for packages). On the host
+that is a link into the persistent disk.
+
+## The file manager
+
+The app's author decides, with `files` in `metadata.json`, what the built-in file manager can open:
+
+| `files` | The file manager shows |
+| --- | --- |
+| left out, or `false` | nothing |
+| `true` | `data/` |
+| `["data/uploads", "data/notes"]` | only those folders or files |
+
+This limits the file manager only. It is not a security boundary against the terminal: an admin's shell can
+still read every host app.
+
 ## How it runs
 
 A web or background app is a supervised service called `app-<name>`: it restarts if it crashes and is
 published like `expose` does (login required, unless installed with `--public`). A command starts one
-process on the host. The app's packages are installed into its own folder on first start. Code and data
+process on the system the app is installed in. The app's packages are installed into its own folder on first start. Code and data
 are part of backups.
 
 ## Safety
 
-**An app is not sandboxed.** It runs on the host as the console's user and can do what the console can.
+**An app is not sandboxed.** On the host it runs as the console's user and can do what the console can.
+In a VM it runs inside that VM, which is separation, not a security guarantee.
 Only admins install apps. Owners not listed in `RCONSOLE_APPS_TRUSTED` need `--yes`, and nothing updates by
 itself. An app's page shares the console's origin, so a hostile page could act as whoever opens it.
 Users of other VMs can reach an app's local port directly.

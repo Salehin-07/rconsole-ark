@@ -55,7 +55,7 @@ class Node:
             shutil.rmtree(self.data, ignore_errors=True)
         self.data.parent.mkdir(parents=True, exist_ok=True)
         env = {"PATH": os.environ["PATH"], "HOME": str(self.lab.dir / "home"), "PORT": str(self.port),
-               "RCONSOLE_DATA_DIR": str(self.data), "RCONSOLE_SERVER": "builtin", "RCONSOLE_VM": "0",
+               "RCONSOLE_DATA_DIR": str(self.data), "RCONSOLE_APPS_HOME": str(self.data / "apps-home"), "RCONSOLE_SERVER": "builtin", "RCONSOLE_VM": "0",
                "RCONSOLE_ADMIN_PASSWORD": ADMIN[1], "RCONSOLE_CLUSTER_KEY": self.key,
                "RCONSOLE_CLUSTER_NAME": self.name, "RCONSOLE_CLUSTER_URL": self.url,
                "RCONSOLE_CLUSTER_ROLE": self.role, "RCONSOLE_CLUSTER_JOIN": ",".join(self.join),

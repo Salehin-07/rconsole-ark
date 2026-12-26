@@ -19,6 +19,7 @@ if "RCONSOLE_DATA_DIR" not in os.environ or not os.environ.get("RCONSOLE_TEST_KE
     os.environ["RCONSOLE_DATA_DIR"] = _tmp
     atexit.register(shutil.rmtree, _tmp, ignore_errors=True)
 os.environ.pop("RENDER", None)
+os.environ["RCONSOLE_APPS_HOME"] = os.path.join(tempfile.mkdtemp(prefix="rc-apps-"), "apps")   # never the real /home
 os.environ["RCONSOLE_LOGIN_ATTEMPTS"] = "3"
 os.environ["RCONSOLE_LOGIN_LOCKOUT"] = "30"
 os.environ["RCONSOLE_MIN_PASSWORD"] = "8"

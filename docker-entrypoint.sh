@@ -31,6 +31,20 @@ if [ "$(id -u)" = "0" ] && [ ! -L /home/rconsole ]; then
     ln -s "$DATA/workspace" /home/rconsole 2>/dev/null || echo "[rconsole] could not link /home/rconsole" >&2
 fi
 
+# Apps live in /home/apps/<name>. Make that the persistent $DATA/apps (only root can create it in /home);
+# anything already in a real /home/apps is moved over, never deleted. Never fatal.
+if [ "$(id -u)" = "0" ] && [ ! -L /home/apps ]; then
+    mkdir -p "$DATA/apps"
+    if [ -d /home/apps ]; then
+        for entry in /home/apps/* /home/apps/.[!.]*; do
+            [ -e "$entry" ] && [ ! -e "$DATA/apps/${entry##*/}" ] && mv "$entry" "$DATA/apps/"
+        done
+        rmdir /home/apps 2>/dev/null || true
+    fi
+    [ -e /home/apps ] || ln -s "$DATA/apps" /home/apps || echo "[rconsole] could not link /home/apps" >&2
+    chown 10001:10001 "$DATA/apps" 2>/dev/null || true
+fi
+
 if [ "$(id -u)" = "0" ] && [ "${RCONSOLE_RUN_AS_ROOT:-0}" != "1" ]; then
     if [ "$(stat -c %u "$DATA")" != "10001" ]; then
         chown -R 10001:10001 "$DATA"

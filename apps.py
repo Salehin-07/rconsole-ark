@@ -8,7 +8,9 @@ console command starts one short-lived process. apprunner.py launches both.
 An app is NOT sandboxed: it runs on the host as the console's user. So only admins may install, apps
 from owners outside RCONSOLE_APPS_TRUSTED need an explicit confirmation, and nothing updates by itself.
 
-Layout: ``<data>/apps/apps.json`` and ``<data>/apps/<name>/{code,data,site}``. ``site`` holds pip
+Layout: every app lives in ``/home/apps/<name>/{code,data,site}`` of the system it was installed in.
+On the host ``/home/apps`` is a link to ``<data>/apps`` (so it stays on the persistent disk); in a VM it is
+``<vm>/apps`` mounted into the guest. ``<data>/apps/apps.json`` is the list. ``site`` holds pip
 dependencies; it is not backed up and is rebuilt on first start."""
 import copy
 import hashlib
@@ -40,6 +42,9 @@ if str(SDK_DIR) not in sys.path:
 from rconsole_apps import manifest  # noqa: E402
 
 ROOT = config.DATA_DIR / "apps"
+HOST_HOME = Path(os.environ.get("RCONSOLE_APPS_HOME") or "/home/apps")
+GUEST_HOME = "/home/apps"
+HOST = "host"
 REGISTRY = ROOT / "apps.json"
 STORE_CACHE = ROOT / "store.json"
 KEPT = ROOT / "kept.json"          # uninstalled apps whose data was kept: name -> repository
@@ -97,8 +102,55 @@ def _write(path, data):
     os.replace(tmp, path)
 
 
-def app_dir(name):
+def system_of(rec):
+    return (rec or {}).get("system") or HOST
+
+
+def app_dir(name, rec=None):
+    """Where an app's files are on the server's disk."""
+    rec = rec or installed().get(name) or kept_records().get(name)
+    system = system_of(rec)
+    if system == HOST:
+        return ROOT / name
+    import sandbox
+    return sandbox.vm_dir(rec["owner"], system[3:]) / sandbox.APPS_DIRNAME / name
+
+
+def host_dir(name):
+    """The path a host app (and its user) sees: ``/home/apps/<name>`` when the link is in place."""
+    try:
+        if os.path.samefile(HOST_HOME, ROOT):
+            return HOST_HOME / name
+    except OSError:
+        pass
     return ROOT / name
+
+
+def shown_path(name, rec=None):
+    rec = rec or installed().get(name)
+    return f"{GUEST_HOME}/{name}" if system_of(rec) != HOST else str(host_dir(name))
+
+
+def ensure_home():
+    """Make ``/home/apps`` a link to the apps folder. Whatever was already there is moved in, never deleted.
+    Returns ``False`` when this server does not let us (the apps then stay under ``<data>/apps``)."""
+    if os.name == "nt":
+        return False
+    try:
+        config.ensure_private_dir(ROOT)
+        if HOST_HOME.is_symlink():
+            return os.path.realpath(HOST_HOME) == os.path.realpath(ROOT)
+        if HOST_HOME.is_dir():
+            if os.path.samefile(HOST_HOME, ROOT):
+                return True
+            for child in list(HOST_HOME.iterdir()):
+                if not os.path.lexists(ROOT / child.name):
+                    shutil.move(str(child), str(ROOT / child.name))
+            HOST_HOME.rmdir()                       # fails, and keeps everything, if something stayed behind
+        os.symlink(ROOT, HOST_HOME)
+        return True
+    except OSError:
+        return False
 
 
 def service_name(name):
@@ -254,6 +306,9 @@ def _check_clashes(meta, old):
 
 
 def command_line(name, *extra):
+    rec = installed().get(name)
+    if system_of(rec) != HOST:
+        return " ".join(shlex.quote(a) for a in ["sh", f"{GUEST_HOME}/{name}/run.sh", *extra])
     argv = [sys.executable, str(HERE / "apprunner.py"), name, *extra]
     return subprocess.list2cmdline(argv) if os.name == "nt" else " ".join(shlex.quote(a) for a in argv)
 
@@ -263,8 +318,12 @@ def _start(name, rec, actor):
     if not (rec["web"] or rec["background"]):
         return
     import services
+    system = system_of(rec)
+    if system != HOST:
+        _write_launcher(name, rec)
+        actor = rec["owner"]
     cmd = command_line(name)
-    ok, msg = services.add(service_name(name), actor, cmd if os.name == "nt" else "exec " + cmd, "host",
+    ok, msg = services.add(service_name(name), actor, cmd if os.name == "nt" else "exec " + cmd, system,
                            expose=(rec["port"], name) if rec["web"] else None,
                            public=rec["public"], rewrite=(rec["web"] or {}).get("rewrite", True))
     if not ok:
@@ -277,7 +336,95 @@ def _stop(name):
         services.remove(service_name(name), "", is_admin=True)
 
 
-def install(source, actor, public=False, yes=False, update=False):
+def _put(path, text):
+    """Write ``text`` unless it is there already. A link planted by the guest is replaced, never followed."""
+    if not path.is_symlink():
+        try:
+            if path.read_text(encoding="utf-8") == text:
+                return
+        except (OSError, UnicodeError):
+            pass
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".tmp-")
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write(text)
+    os.chmod(tmp, 0o644)
+    os.replace(tmp, path)
+
+
+def _solid(path, base):
+    """``path`` is really below ``base``: no part of it was swapped for a link (a VM can write there)."""
+    return os.path.realpath(path) == os.path.join(os.path.realpath(base), os.path.relpath(path, base))
+
+
+def _write_launcher(name, rec):
+    """The files a VM app needs inside the VM: a copy of the SDK and ``run.sh`` (the guest's apprunner)."""
+    home = app_dir(name, rec)
+    if not _solid(home, home.parent):
+        raise AppError(f"the folder of '{name}' was replaced by a link; remove it and install again")
+    sdk = home / "sdk"
+    pkg = sdk / "rconsole_apps"
+    for folder in (sdk, pkg):
+        if folder.is_symlink():
+            folder.unlink()
+        folder.mkdir(parents=True, exist_ok=True)
+    for src in (SDK_DIR / "rconsole_apps").glob("*.py"):
+        _put(pkg / src.name, src.read_text(encoding="utf-8"))
+    q = shlex.quote
+    d = f"{GUEST_HOME}/{name}"
+    env = {"PYTHONPATH": f"{d}/code:{d}/sdk:{d}/site", "PYTHONUNBUFFERED": "1", "RA_APP_NAME": name,
+           "RA_APP_DATA": f"{d}/data", "RA_APP_WORKSPACE": "/root", "RA_APP_PREFIX": f"/{name}" if rec["web"] else ""}
+    if rec.get("port"):
+        env.update(RA_APP_PORT=str(rec["port"]), PORT=str(rec["port"]), HOST="127.0.0.1")
+    lines = ["#!/bin/sh", "# Written by Rconsole; changes are overwritten.",
+             *[f"export {k}={q(v)}" for k, v in env.items()]]
+    reqs = rec.get("requirements") or []
+    if reqs:
+        mark = f"{d}/site/.ok-{hashlib.sha256(json.dumps(reqs).encode()).hexdigest()[:16]}"
+        lines += [f"if [ ! -f {q(mark)} ]; then",
+                  f"  rm -rf {q(d + '/site')}",
+                  f"  python3 -m pip install --disable-pip-version-check --no-input --target {q(d + '/site')} "
+                  + " ".join(map(q, reqs)) + " >&2 || exit 1",
+                  f"  : > {q(mark)}",
+                  "fi"]
+    lines += [f'[ "$1" = --command ] || cd {q(d + "/code")} || exit 1',
+              f'exec python3 {q(d + "/code/" + rec["entry"])} "$@"']
+    _put(home / "run.sh", "\n".join(lines) + "\n")
+
+
+def sync_vm(owner, vm):
+    """Keep a VM's apps runnable (after a rebuild, restore or Rconsole update). Cheap when nothing changed."""
+    for name, rec in installed().items():
+        if system_of(rec) == f"vm:{vm}" and rec.get("owner") == owner and (app_dir(name, rec) / "code").is_dir():
+            try:
+                _write_launcher(name, rec)
+            except AppError:
+                pass                                # never block the VM; the app itself will not start
+
+
+def _prepare_vm(owner, system):
+    """Check that ``system`` can take an app."""
+    import sandbox
+    vm = system[3:]
+    try:
+        sandbox.resolve(owner, system)
+    except sandbox.NeedVmChoice:
+        raise AppError("choose a VM first (--vm <name>)") from None
+    except sandbox.SandboxError as e:
+        raise AppError(str(e)) from None
+    rootfs = sandbox.rootfs_path(owner, vm)
+    if not any(os.path.lexists(rootfs / p) for p in ("usr/bin/python3", "usr/local/bin/python3", "bin/python3")):
+        raise AppError(f"{vm} has no Python. Run `vm setup python` in it first, or install on the host (--host).")
+    apps_dir = sandbox.vm_dir(owner, vm) / sandbox.APPS_DIRNAME
+    mount = rootfs / "home" / "apps"
+    if not apps_dir.exists():
+        apps_dir.mkdir()
+        if mount.is_dir() and not mount.is_symlink():       # something is already in the VM's /home/apps: keep it
+            for child in list(mount.iterdir()):
+                shutil.move(str(child), str(apps_dir / child.name))
+    sandbox.mount_point(owner, vm)
+
+
+def install(source, actor, public=False, yes=False, update=False, system=None):
     """Install (or, with ``update``, replace the code of) an app. Returns ``(ok, message)``."""
     from version import __version__
     with _lock:
@@ -307,17 +454,42 @@ def install(source, actor, public=False, yes=False, update=False):
                                    "trusted owner. An app is not sandboxed: it can read and change everything "
                                    "this console can. Check its code, then run the command again with --yes.")
                 _check_clashes(meta, old)
+                if old and system and system != system_of(old):
+                    return False, f"'{name}' is installed on {system_of(old)}; uninstall it first to move it"
+                target = system_of(old) if old else (system or HOST)
+                owner = old.get("owner") if old else actor
+                place = {"system": target, "owner": owner}
+                if target == HOST:
+                    ensure_home()
+                else:
+                    _prepare_vm(owner, target)
                 if old:
                     _stop(name)
-                home = app_dir(name)
+                home = app_dir(name, place)
+                if os.path.lexists(home) and not _solid(home, home.parent):
+                    return False, f"{shown_path(name, place)} is a link; remove it first"
+                if before:                                  # data kept on another system comes along
+                    was = app_dir(name, kept_records()[name])
+                    if was != home and (was / "data").is_dir() and not os.path.lexists(home / "data"):
+                        home.mkdir(parents=True, exist_ok=True)
+                        shutil.move(str(was / "data"), str(home / "data"))
+                        shutil.rmtree(was, ignore_errors=True)
                 (home / "data").mkdir(parents=True, exist_ok=True)
+                if not _solid(home / "data", home.parent):
+                    return False, f"the data folder of '{name}' is a link; remove it first"
+                for rel in meta["files"]:                   # so a shared folder is there to drop files into
+                    if rel.startswith("data/") and "." not in rel.rsplit("/", 1)[1]:
+                        spot = home / rel
+                        if os.path.realpath(spot.parent).startswith(os.path.realpath(home)):
+                            spot.mkdir(parents=True, exist_ok=True)
                 previous = home / "previous"
                 shutil.rmtree(previous, ignore_errors=True)
                 if (home / "code").exists():
                     os.replace(home / "code", previous)
                 os.replace(stage, home / "code")
                 rec = {k: meta[k] for k in ("title", "version", "description", "author", "icon", "entry",
-                                            "web", "commands", "background", "requirements")}
+                                            "web", "commands", "background", "requirements", "files")}
+                rec.update(place)
                 rec.update({k: meta[k] for k in EXTRA_KEYS})
                 rec.update(logo=manifest.logo_src(meta["logo_url"], "" if local else repo, commit), repo=repo, commit=commit, trusted=trusted, public=bool(public or (old or {}).get("public")),
                            port=(old or {}).get("port") or (_free_port() if meta["web"] else None),
@@ -343,7 +515,7 @@ def install(source, actor, public=False, yes=False, update=False):
                     return False, str(e)
                 shutil.rmtree(previous, ignore_errors=True)
                 if before:
-                    kept = kept_data()
+                    kept = kept_records()
                     kept.pop(name, None)
                     _write(KEPT, kept)
         except AppError as e:
@@ -351,7 +523,8 @@ def install(source, actor, public=False, yes=False, update=False):
         except OSError as e:
             return False, f"could not install: {e}"
         lines = [f"{'Updated' if old else 'Installed'} {rec['title']} {rec['version']} from {repo}"
-                 + (f" @{commit[:7]}" if commit else "")]
+                 + (f" @{commit[:7]}" if commit else ""),
+                 f"On {rec['system']}, in {shown_path(name, rec)}/"]
         if rec["web"]:
             lines.append(f"Open /{name}/ (starting now; logs: app logs {name})")
         if rec["commands"]:
@@ -367,10 +540,17 @@ def update(name, actor, yes=False):
     return install(source, actor, yes=yes, update=True)
 
 
+def kept_records():
+    """``{name: {repo, system, owner}}`` of uninstalled apps whose data was kept."""
+    data = _read_json(KEPT)
+    if not isinstance(data, dict):
+        return {}
+    return {n: dict(v) if isinstance(v, dict) else {"repo": v, "system": HOST} for n, v in data.items()}
+
+
 def kept_data():
     """``{name: repo}`` of uninstalled apps whose data was kept."""
-    data = _read_json(KEPT)
-    return dict(data) if isinstance(data, dict) else {}
+    return {name: rec["repo"] for name, rec in kept_records().items()}
 
 
 def uninstall(name, keep_data=False):
@@ -381,19 +561,21 @@ def uninstall(name, keep_data=False):
     with _lock:
         data = installed()
         rec = data.pop(name, None)
-        kept = kept_data()
-        home = app_dir(name)
+        kept = kept_records()
+        home = app_dir(name, rec)
         if not rec:
             if keep_data or not (name in kept or (home / "data").is_dir()):
                 return False, f"'{name}' is not installed"
         else:
             _stop(name)
             _write(REGISTRY, data)
-        for sub in ("code", "site", "previous"):
+        for sub in ("code", "site", "previous", "sdk"):
             shutil.rmtree(home / sub, ignore_errors=True)
+        if (home / "run.sh").is_file():
+            (home / "run.sh").unlink()
         holds = keep_data and (home / "data").is_dir() and any((home / "data").iterdir())
         if holds:
-            kept[name] = rec["repo"]
+            kept[name] = {"repo": rec["repo"], "system": system_of(rec), "owner": rec.get("owner")}
         else:
             kept.pop(name, None)
             shutil.rmtree(home, ignore_errors=True)
@@ -423,6 +605,73 @@ def set_enabled(name, actor, on):
         rec["enabled"] = on
         _write(REGISTRY, data)
         return True, f"{'Started' if on else 'Stopped'} {name}"
+
+
+def forget_system(owner, vm):
+    """The VM ``vm`` of ``owner`` was deleted, and its apps with it: drop them from the list."""
+    system = f"vm:{vm}"
+    with _lock:
+        data, kept = installed(), kept_records()
+        gone = [n for n, r in data.items() if system_of(r) == system and r.get("owner") == owner]
+        for name in gone:
+            _stop(name)
+            del data[name]
+        lost = [n for n, r in kept.items() if r.get("system") == system and r.get("owner") == owner]
+        for name in lost:
+            del kept[name]
+        if gone:
+            _write(REGISTRY, data)
+        if lost:
+            _write(KEPT, kept)
+
+
+# ------------------------------------------------------------------ what the file manager may open
+class FileGuard:
+    """Which parts of the app folders the console's file manager may open (metadata.json ``files``).
+
+    ``state`` of a real path: ``"open"`` (not an app folder, or shared), ``"via"`` (a folder on the way to
+    something shared: it can be listed, nothing more) or ``"closed"``."""
+
+    def __init__(self):
+        import sandbox
+        self.bases = {os.path.realpath(ROOT): {}}
+        for user_vms in config.VM_DIR.glob(f"*/*/{sandbox.APPS_DIRNAME}"):
+            self.bases[os.path.realpath(user_vms)] = {}
+        for name, rec in installed().items():
+            try:
+                base = os.path.realpath(app_dir(name, rec).parent)
+            except (OSError, KeyError, sandbox.SandboxError):
+                continue
+            self.bases.setdefault(base, {})[name] = [tuple(p.split("/")) for p in rec.get("files") or []]
+
+    def state(self, real):
+        for base, shared in self.bases.items():
+            if real == base:
+                return "via"
+            if not real.startswith(base + os.sep):
+                continue
+            name, *rest = real[len(base) + 1:].split(os.sep)
+            rest = tuple(rest)
+            allowed = shared.get(name) or []
+            if any(rest[:len(a)] == a for a in allowed):
+                return "open"
+            return "via" if any(a[:len(rest)] == rest for a in allowed) else "closed"
+        return "open"
+
+    def whole(self, real):
+        """May everything below ``real`` be copied, packed, moved or deleted?"""
+        if self.state(real) != "open":
+            return False
+        inside = real.rstrip(os.sep) + os.sep
+        return not any(base.startswith(inside) and _has_entries(base) for base in self.bases)
+
+
+def _has_entries(folder):
+    try:
+        with os.scandir(folder) as it:
+            return any(e.is_dir() for e in it)
+    except OSError:
+        return False
 
 
 def clear():
@@ -640,6 +889,7 @@ def overview(admin, refresh=False, have=""):
                      "description": rec["description"], "repo": rec["repo"], "public": rec["public"],
                      "web": bool(rec["web"]), "commands": [c["name"] for c in rec["commands"]],
                      "enabled": rec["enabled"], "service": bool(info),
+                     "system": system_of(rec), "path": shown_path(name, rec), "files": rec.get("files") or [],
                      "running": bool(info and info.get("state") == "running"),
                      "logo": rec.get("logo", ""), "author": rec.get("author", ""),
                      **{k: rec.get(k, "") for k in manifest.LINK_KEYS}})

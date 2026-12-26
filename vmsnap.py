@@ -201,21 +201,22 @@ def _mb(n):
 
 def unpacked_size(sid, vm):
     base = sandbox.vm_dir(sid, vm)
-    return sum(vmupdate.tree_size(base / d) for d in (sandbox.ROOTFS_DIRNAME, sandbox.HOME_DIRNAME)
+    return sum(vmupdate.tree_size(base / d) for d in (sandbox.ROOTFS_DIRNAME, sandbox.HOME_DIRNAME, sandbox.APPS_DIRNAME)
                if (base / d).is_dir())
 
 
 # ----------------------------------------------------------------------- tar in / tar out
-def _members(base):
-    out = [d for d in (sandbox.ROOTFS_DIRNAME, sandbox.HOME_DIRNAME) if (base / d).is_dir()]
+def _members(base, apps=True):
+    dirs = (sandbox.ROOTFS_DIRNAME, sandbox.HOME_DIRNAME) + ((sandbox.APPS_DIRNAME,) if apps else ())
+    out = [d for d in dirs if (base / d).is_dir()]
     return out + [f for f in META_FILES if (base / f).is_file()]
 
 
-def write_archive(base, out, exclude=()):
+def write_archive(base, out, exclude=(), apps=True):
     """Compress ``rootfs``, ``home`` and the records of the VM directory ``base`` into ``out`` (atomically)."""
     if not shutil.which("tar"):
         raise SnapError("the `tar` program is not installed on this server")
-    members = _members(Path(base))
+    members = _members(Path(base), apps)
     if sandbox.ROOTFS_DIRNAME not in members:
         raise SnapError("the system files are missing")
     out = Path(out)
@@ -461,7 +462,7 @@ def _swap_in(base, new):
     """Replace ``rootfs``, ``home`` and the records of ``base`` with the ones unpacked in ``new``.
 
     The old ones are moved aside first and put back if anything fails, so a failed restore leaves the VM as it was."""
-    parts = [sandbox.ROOTFS_DIRNAME, sandbox.HOME_DIRNAME, *META_FILES]
+    parts = [sandbox.ROOTFS_DIRNAME, sandbox.HOME_DIRNAME, sandbox.APPS_DIRNAME, *META_FILES]
     moved = []
     try:
         for part in parts:
@@ -559,6 +560,7 @@ def clone(sid, source, new, snapshot=None, wait=False):
             if archive is not None:
                 progress("unpacking the snapshot")
                 extract_archive(archive, base)
+                _rm(base / sandbox.APPS_DIRNAME)          # an installed app belongs to the VM it was installed in
             else:
                 progress("copying the system")
                 src = sandbox.vm_dir(sid, source)
@@ -612,7 +614,7 @@ def save_template(sid, vm, name, shared=False, description="", wait=False):
     def work(progress):
         progress("compressing (secrets left out)")
         folder = tpl_dir(owner)
-        packed = write_archive(sandbox.vm_dir(sid, vm), folder / (name + ".tar.gz"), exclude=_template_exclude())
+        packed = write_archive(sandbox.vm_dir(sid, vm), folder / (name + ".tar.gz"), exclude=_template_exclude(), apps=False)
         _write_json(folder / (name + ".json"), {
             "created": int(time.time()), "bytes": packed, "unpacked": size, "owner": sid,
             "description": (description or "")[:200], "distro": info.get("id") or vm,
@@ -730,7 +732,7 @@ def bake_template(sid, name, distro_choice, profiles, shared=False, description=
             size = unpacked_size(sid, scratch)
             info = sandbox.distro_info(sid, scratch) or {}
             folder = tpl_dir(owner)
-            packed = write_archive(base, folder / (name + ".tar.gz"), exclude=_template_exclude())
+            packed = write_archive(base, folder / (name + ".tar.gz"), exclude=_template_exclude(), apps=False)
             _write_json(folder / (name + ".json"), {
                 "created": int(time.time()), "bytes": packed, "unpacked": size, "owner": sid,
                 "description": (description or "")[:200], "distro": info.get("id") or distro.id,

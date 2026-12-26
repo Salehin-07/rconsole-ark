@@ -236,11 +236,16 @@ def _process(tab, username, is_admin, sid, raw, cols=None):
                 return _normalize(e.value)
         return _normalize(result)
 
-    # A console command added by an installed ra-app (admins only: apps run on the host).
-    if is_admin and apps.command_for(name):
-        rest = host_cmd.split(None, 1)[1:]
-        host_cmd = " ".join(["@host", apps.command_line(apps.command_for(name), "--command", name), *rest])
-        tokens = ["@host", name, *args]
+    # A console command added by an installed ra-app. It runs where the app is installed: host apps are for
+    # admins, a VM app is for the person whose VM it is.
+    app_name = apps.command_for(name)
+    rec = apps.installed().get(app_name) if app_name else None
+    if rec:
+        system = apps.system_of(rec)
+        if (is_admin if system == apps.HOST else rec.get("owner") == sid):
+            rest = host_cmd.split(None, 1)[1:]
+            host_cmd = " ".join([f"@{system}", apps.command_line(app_name, "--command", name), *rest])
+            tokens = [f"@{system}", name, *args]
 
     # Everything else -> run on the real host shell.
     if bg:
@@ -249,7 +254,7 @@ def _process(tab, username, is_admin, sid, raw, cols=None):
         jid, _ = jobs.start_job(sid, host_cmd, ctx["tab"]["cwd"])
         return {"output": f"[job {jid}] {host_cmd} &   (jobs: list | jobout %{jid}: output | kill %{jid}: stop)"}
     # `@vm vim x` / `@host top`: judge interactivity by the real command.
-    probe = tokens[1:] if tokens and tokens[0] in ("@vm", "@host") else tokens
+    probe = tokens[1:] if tokens and (tokens[0] in ("@vm", "@host") or tokens[0].startswith("@vm:")) else tokens
     if _is_interactive(probe):
         # Hand off to a real PTY so interactive programs work.
         return {"pty": True, "cmd": host_cmd}
