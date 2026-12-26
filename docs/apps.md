@@ -30,6 +30,41 @@ Only admins install apps. Owners not listed in `RCONSOLE_APPS_TRUSTED` need `--y
 itself. An app's page shares the console's origin, so a hostile page could act as whoever opens it.
 Users of other VMs can reach an app's local port directly.
 
+## The store
+
+It lists public repositories called `ra-app-*` with a valid `metadata.json`: all of the trusted owners', and
+anyone else's that has the GitHub topic **`rconsole-app`**. Trusted owners come first, then stars. Search by name, description, author or tag. A saved list is shown at once; if it is older than ten
+minutes it is renewed in the background, and only repositories that changed are read again. **Refresh list**
+renews it now.
+
+## Write your own
+
+| | |
+| --- | --- |
+| [Guide](https://github.com/Salehin-07/rconsole-apps/blob/main/docs/guide.md) | Page, form, upload, command and background job, step by step. |
+| [API reference](https://github.com/Salehin-07/rconsole-apps/blob/main/docs/api.md) | Every class, method and argument. |
+| [metadata.json](https://github.com/Salehin-07/rconsole-apps/blob/main/docs/metadata.md) | All keys, including `logo_url`, `creator_link` and `docs_link`. |
+
+The smallest app is `metadata.json`:
+
+```json
+{"name": "hi", "web": true, "title": "Hi", "logo_url": "logo.png"}
+```
+
+and `main.py`:
+
+```python
+from rconsole_apps import App
+
+app = App("hi")
+
+@app.get("/")
+def home(req):
+    return "<h1>Hi</h1>"
+
+app.run()
+```
+
 ## Limits
 
 No WebSockets; a request times out after 30 seconds; the proxy holds each request and response in memory,

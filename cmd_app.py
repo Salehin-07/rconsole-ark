@@ -32,7 +32,7 @@ def _list():
 def _store(word):
     listing, note = apps.store()
     have = apps.installed()
-    rows = [a for a in listing if word in f"{a['name']} {a['title']} {a['description']}".lower()]
+    rows = [a for a in listing if word in f"{a['name']} {a['title']} {a['description']} {' '.join(a.get('tags', []))}".lower()]
     out = [f"{a['name']:<20} {a['owner']}{' ✓' if a['trusted'] else ''}"
            f"{'  [installed]' if a['name'] in have else ''}\n    {a['description'] or a['title']}" for a in rows]
     if note:
@@ -54,8 +54,9 @@ def cmd_app(ctx, args):
         rec = apps.installed().get(rest[0]) if rest else None
         if not rec:
             return "usage: app info <installed name>"
-        keys = ("title", "version", "description", "author", "repo", "commit", "requirements", "public")
-        return "\n".join(f"{k:<13}{rec.get(k)}" for k in keys)
+        keys = ("title", "version", "description", "author", "license", "repo", "commit", "requirements",
+                "public", "creator_link", "docs_link", "homepage", "support_link")
+        return "\n".join(f"{k:<14}{rec[k]}" for k in keys if rec.get(k) not in (None, "", []))
     if not ctx["is_admin"]:
         return "app: only admins can do that (try: app list)"
     if action == "store":

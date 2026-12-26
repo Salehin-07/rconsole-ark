@@ -329,3 +329,8 @@ input.tokenbox { width: 100%; box-sizing: border-box; min-height: var(--ctl); ma
 .ov-tile .ico { color: var(--accent); }
 @media (hover: hover) { .ov-tile:hover { border-color: var(--line-strong); background: var(--s3); } }
 @media (max-width: 720px) { .dgrid.ov-meters { grid-template-columns: 1fr; } .ov-tiles { grid-template-columns: 1fr 1fr; gap: var(--sp-3); } }
+
+/* ra-apps */
+.app-cell { display: flex; gap: var(--sp-3); align-items: flex-start; min-width: 0; text-align: left; }
+.app-logo { width: 36px; height: 36px; flex: 0 0 36px; border-radius: 9px; object-fit: cover; background: var(--s1); border: 1px solid var(--line); display: inline-grid; place-items: center; font-weight: 650; }
+.app-links { display: flex; gap: var(--sp-3); flex-wrap: wrap; }

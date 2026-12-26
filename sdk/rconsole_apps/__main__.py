@@ -29,7 +29,7 @@ def main(argv=None):
     try:
         if argv[:1] == ["new"] and len(argv) == 2:
             name = argv[1].removeprefix(REPO_PREFIX)
-            meta = {"name": name, "title": name.title(), "version": "0.1.0", "description": "",
+            meta = {"name": name, "title": name.title(), "version": "1.0.0-alpha", "description": "", "logo_url": "",
                     "author": "", "entry": "main.py", "web": True, "commands": [name]}
             validate(meta)
             folder = Path(REPO_PREFIX + name)
@@ -37,7 +37,7 @@ def main(argv=None):
             (folder / "metadata.json").write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
             (folder / "main.py").write_text(MAIN.format(name=name), encoding="utf-8")
             (folder / ".gitignore").write_text(".data/\n__pycache__/\n", encoding="utf-8")
-            print(f"Created {folder}/  ->  push it to GitHub as '{folder}', then: app install <you>/{name}")
+            print(f"Created {folder}/  ->  push it to GitHub as '{folder}', add the topic 'rconsole-app', then: app install <you>/{name}")
             return 0
         if argv[:1] == ["check"] and len(argv) <= 2:
             meta = load(argv[1] if len(argv) == 2 else ".")

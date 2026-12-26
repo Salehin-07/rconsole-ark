@@ -24,6 +24,8 @@ MAX_BODY = 8 * 1024 * 1024          # for body()/json(); save_to() streams and t
 
 
 class HTTPError(Exception):
+    """Raise it in a route to answer with an error status: ``raise HTTPError(404, "no such note")``."""
+
     def __init__(self, status, message=""):
         super().__init__(message)
         self.status, self.message = status, message
@@ -106,7 +108,7 @@ class App:
         self.prefix = os.environ.get("RA_APP_PREFIX", "")
         self.root = Path(sys.argv[0] or ".").resolve().parent
         self._routes, self._commands, self._tasks = [], {}, []
-        self._lock = threading.RLock()
+        self.lock = threading.RLock()      # guards save(); hold it around a load-change-save
 
     # ------------------------------------------------------------ declaring
     def route(self, path, methods=("GET",), csrf=True):
@@ -178,7 +180,7 @@ class App:
             return default
 
     def save(self, key, value):
-        with self._lock:
+        with self.lock:
             target = self.path(key + ".json")
             tmp = target.with_name(f".{target.name}.{secrets.token_hex(4)}")
             tmp.write_text(json.dumps(value), encoding="utf-8")

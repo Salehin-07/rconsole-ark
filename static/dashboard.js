@@ -340,18 +340,40 @@
   }
 
   // ---------------------------------------------------------------- ra-apps (installed apps and the store)
-  async function appsSection() {
-    let d;
-    try { d = await (await api("/api/apps")).json(); } catch (e) { return []; }
-    if (!d || !Array.isArray(d.installed)) return [];
-    const link = (href, text) => h("a", { href, target: "_blank", rel: "noopener", style: "color:var(--blue)" }, text);
-    const install = async (source, extra = {}) => {
-      if (!(await ask({ title: "Install " + source + "?", ok: "Install",
-        body: "An app is not sandboxed: it can read and change everything this console can. Install only code you trust." }))) return;
-      act({ action: "app.install", source, yes: true, ...extra });
-    };
-    const rows = d.installed.map((a) => h("tr", {},
-      td([a.icon ? a.icon + " " : "", a.web ? link(`/${a.name}/`, a.title) : a.title, a.description ? h("div", { class: "sub" }, a.description) : null]),
+  // The page is redrawn every few seconds, so everything here is built once and reused until its data changes:
+  // the store is not sent again (?have=), logos are not reloaded and the search box keeps its text.
+  const STORE_PAGE = 24;
+  const logos = new Map();
+  const apc = { stamp: "", list: [], query: "", shown: STORE_PAGE };
+  const extLink = (href, text) => h("a", { href, target: "_blank", rel: "noopener noreferrer", style: "color:var(--blue)" }, text);
+  function appLogo(where, a) {
+    const fallback = () => h("span", { class: "app-logo", "aria-hidden": "true" }, a.icon || (a.title || a.name).slice(0, 1).toUpperCase());
+    if (!a.logo) return fallback();
+    const key = where + " " + a.logo;
+    if (!logos.has(key)) {
+      const img = h("img", { class: "app-logo", src: a.logo, alt: "", loading: "lazy", decoding: "async", referrerpolicy: "no-referrer",
+                             onerror: () => img.replaceWith(fallback()) });
+      logos.set(key, img);
+    }
+    return logos.get(key);
+  }
+  function appCell(where, a, href) {
+    const links = [[a.creator_link, a.author || "creator"], [a.docs_link, "docs"], [a.homepage, "website"], [a.support_link, "support"]]
+      .filter(([url]) => url && /^https?:\/\//i.test(url)).map(([url, label]) => extLink(url, label));
+    if (a.author && !a.creator_link) links.unshift(h("span", {}, a.author));
+    return td(h("div", { class: "app-cell" }, appLogo(where, a), h("div", {},
+      href ? extLink(href, a.title) : h("span", {}, a.title),
+      a.description ? h("div", { class: "sub" }, a.description) : null,
+      links.length ? h("div", { class: "sub app-links" }, links) : null)));
+  }
+  async function installApp(source) {
+    if (!(await ask({ title: "Install " + source + "?", ok: "Install",
+      body: "An app is not sandboxed: it can read and change everything this console can. Install only code you trust." }))) return;
+    act({ action: "app.install", source, yes: true });
+  }
+  function installedBox(apps) {
+    const rows = apps.map((a) => h("tr", {},
+      appCell("installed", a, a.web ? `/${a.name}/` : ""),
       td(a.version), td(a.commands.join(", ") || "-"),
       td(a.service ? statePill(a.running ? "running" : a.enabled ? "starting" : "stopped") : statePill("ready")),
       ADMIN ? td(h("div", { class: "row-actions" },
@@ -359,24 +381,49 @@
         a.service ? btn("Logs", () => showLog("service", "", "app-" + a.name, a.title)) : null,
         btn("Update", () => act({ action: "app.update", name: a.name }, { confirm: { title: "Update " + a.title + "?", body: "Fetches the newest code. Your data is kept.", ok: "Update" } })),
         btn("Remove", () => act({ action: "app.remove", name: a.name }, { confirm: { title: "Remove " + a.title + "?", body: "The app's data is kept.", ok: "Remove" } }), "danger"))) : td("")));
-    const out = [h("h2", { class: "sec" }, "Installed apps"),
-      table(["App", "Version", "Commands", "State", ""], rows, "No apps installed yet.")];
-    if (!ADMIN) return out;
-    const have = new Set(d.installed.map((a) => a.name));
-    out.push(h("h2", { class: "sec" }, "App store ", h("small", {}, "GitHub repositories called ra-app-<name>")),
-      h("div", { class: "row-actions" },
+    return h("div", {}, h("h2", { class: "sec" }, "Installed apps"),
+      table(["App", "Version", "Commands", "State", ""], rows, "No apps installed yet."));
+  }
+  function storeBox(note, loading) {
+    const have = new Set(apc.installed.map((a) => a.name));
+    const results = h("div", {});
+    const draw = () => {
+      const q = apc.query.trim().toLowerCase();
+      const found = apc.list.filter((a) => [a.name, a.title, a.description, a.owner, a.author, ...(a.tags || [])].join(" ").toLowerCase().includes(q));
+      const rows = found.slice(0, apc.shown).map((a) => h("tr", {},
+        appCell("store", a, a.url),
+        td([a.owner, " ", h("span", { class: "pill " + (a.trusted ? "ok" : "warn") }, a.trusted ? "trusted" : "unreviewed")]),
+        td(a.version), td(a.stars, "num"),
+        td(have.has(a.name) ? "installed" : btn("Install", () => installApp(a.repo.split("/")[0] + "/" + a.name)))));
+      results.replaceChildren(...present(
+        table(["App", "By", "Version", "#Stars", ""], rows, loading ? "Loading the store…" : q ? "No app matches." : "No apps published yet."),
+        found.length > apc.shown ? btn(`Show more (${found.length - apc.shown})`, () => { apc.shown += STORE_PAGE; draw(); }, "ghost") : null));
+    };
+    const search = h("input", { type: "search", placeholder: "Search apps", "aria-label": "Search apps", autocomplete: "off",
+                                oninput: (e) => { apc.query = e.target.value; apc.shown = STORE_PAGE; draw(); } });
+    search.value = apc.query;
+    draw();
+    return h("div", {}, h("h2", { class: "sec" }, "App store ", h("small", {}, "ra-app-<name> repositories with the topic rconsole-app")),
+      h("form", { class: "inline", onsubmit: (e) => e.preventDefault() }, search,
         btn("Install from GitHub", async () => {
           const source = await askText({ title: "Install an app", body: "The GitHub owner and app name.", placeholder: "owner/name", ok: "Next" });
-          if (source) install(source.trim());
+          if (source) installApp(source.trim());
         }),
-        btn("Refresh list", async () => { await api("/api/apps?refresh=1"); load(); }, "ghost")),
-      d.note ? h("p", { class: "hint" }, d.note) : null,
-      table(["App", "By", "#Stars", ""], d.store.map((a) => h("tr", {},
-        td([a.icon ? a.icon + " " : "", link(a.url, a.title), a.description ? h("div", { class: "sub" }, a.description) : null]),
-        td([a.owner, " ", h("span", { class: "pill " + (a.trusted ? "ok" : "warn") }, a.trusted ? "trusted" : "unreviewed")]),
-        td(a.stars, "num"),
-        td(have.has(a.name) ? "installed" : btn("Install", () => install(a.repo.split("/")[0] + "/" + a.name))))), "No apps published yet."));
-    return out;
+        btn(loading ? "Refreshing…" : "Refresh list", async () => { await api("/api/apps?refresh=1"); load(); }, "ghost")),
+      note ? h("p", { class: "hint" }, note) : null, results);
+  }
+  async function appsSection() {
+    let d;
+    try { d = await (await api("/api/apps?have=" + encodeURIComponent(apc.stamp))).json(); } catch (e) { return []; }
+    if (!d || !Array.isArray(d.installed)) return [];
+    if (Array.isArray(d.store)) { apc.list = d.store; apc.stamp = d.stamp || ""; }
+    apc.installed = d.installed;
+    const mine = JSON.stringify(d.installed);
+    if (mine !== apc.mine) { apc.mine = mine; apc.mineEl = installedBox(d.installed); }
+    if (!ADMIN) return [apc.mineEl];
+    const sig = JSON.stringify([apc.stamp, d.note, d.loading, d.installed.map((a) => a.name)]);
+    if (sig !== apc.sig) { apc.sig = sig; apc.storeEl = storeBox(d.note, d.loading); }
+    return [apc.mineEl, apc.storeEl];
   }
 
   // ---------------------------------------------------------------- sections

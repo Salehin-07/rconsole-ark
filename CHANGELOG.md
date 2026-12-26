@@ -9,7 +9,9 @@ All notable changes. The format follows [Keep a Changelog](https://keepachangelo
 - **Apps (ra-apps).** Anyone can publish a GitHub repository `ra-app-<name>` with a `metadata.json`; admins install
   it with `app install` or from Dashboard > Apps, which also lists published apps.
 - Apps can serve a page at `/<name>/`, add console commands and run in the background.
-- Library for writing apps: [rconsole-apps](https://github.com/Salehin-07/rconsole-apps), shipped with Rconsole.
+- Store: other people's apps need the GitHub topic `rconsole-app`; logos, creator, docs, website and support links, tags, search. It opens from a saved list at once and
+  renews in the background, reading only repositories that changed.
+- Library for writing apps (1.0.0-alpha): [rconsole-apps](https://github.com/Salehin-07/rconsole-apps), shipped with Rconsole.
 - Setting `RCONSOLE_APPS_TRUSTED`. App code and data are included in backups.
 
 ### Changed

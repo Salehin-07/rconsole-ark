@@ -118,27 +118,50 @@ class Apps(unittest.TestCase):
         self.assertFalse(ok)
         self.assertIn("already taken", msg)
 
-    def test_store_lists_only_valid_apps(self):
-        def repo(owner, name, stars=0):
-            return {"full_name": f"{owner}/{name}", "name": name, "owner": {"login": owner}, "stargazers_count": stars}
+    def test_store_lists_valid_apps_and_reads_only_changes(self):
+        read = []
+
+        def repo(owner, name, stars=0, pushed="t1"):
+            return {"full_name": f"{owner}/{name}", "name": name, "owner": {"login": owner},
+                    "stargazers_count": stars, "pushed_at": pushed}
+
+        repos = [repo("stranger", "ra-app-demo", 9), repo("stranger", "ra-app-broken")]
 
         def fake(url):
             if "/users/" in url:
                 return [repo("Salehin-07", "ra-app-demo"), repo("Salehin-07", "other")]
             if "search" in url:
-                return {"items": [repo("stranger", "ra-app-demo", 9), repo("stranger", "ra-app-broken")]}
-            if "broken" in url:
-                raise ValueError("no metadata.json")
-            return EXAMPLE
+                return {"items": repos}
+            read.append(url.split("/")[4])
+            return None if "broken" in url else {**EXAMPLE, "logo_url": "logo.png", "docs_link": "https://d.example"}
 
         apps.STORE_CACHE.unlink(missing_ok=True)
+        apps._store_failed[:] = [0.0, ""]
         with mock.patch.object(apps, "_get_json", side_effect=fake):
             listing, note = apps.store(refresh=True)
-        self.assertEqual([(a["owner"], a["trusted"]) for a in listing], [("Salehin-07", True), ("stranger", False)])
-        self.assertEqual(note, "")
+            self.assertEqual([(a["owner"], a["trusted"]) for a in listing],
+                             [("Salehin-07", True), ("stranger", False)])
+            self.assertEqual(listing[0]["logo"], "https://raw.githubusercontent.com/Salehin-07/ra-app-demo/HEAD/logo.png")
+            self.assertEqual((note, listing[0]["docs_link"], len(read)), ("", "https://d.example", 3))
+            apps.store(refresh=True)
+            self.assertEqual(len(read), 3)                    # nothing was pushed: nothing read again
+            repos[0] = repo("stranger", "ra-app-demo", 9, "t2")
+            apps.store(refresh=True)
+            self.assertEqual(len(read), 4)
+        first = apps.overview(True)
+        self.assertEqual(len(first["store"]), 2)
+        self.assertIsNone(apps.overview(True, have=first["stamp"])["store"])
         with mock.patch.object(apps, "_get_json", side_effect=apps.AppError("limited")):
-            self.assertEqual(apps.store(refresh=True), (listing, "limited"))    # the old list is kept
+            self.assertEqual(apps.store(refresh=True)[1], "limited")
+            self.assertEqual(len(apps.store()[0]), 2)         # the old list is kept
         apps._store_failed[:] = [0.0, ""]
+
+    def test_an_old_list_is_answered_without_waiting(self):
+        apps._write(apps.STORE_CACHE, {"at": 0, "apps": [], "seen": {}})
+        with mock.patch.object(apps, "_refresh_in_background") as background, \
+                mock.patch.object(apps, "_refresh", side_effect=AssertionError("must not wait")):
+            self.assertEqual(apps.store(), ([], ""))
+        background.assert_called_once()
 
     def test_command_and_api_permissions(self):
         auth.create_user("alice", "longenough1")

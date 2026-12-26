@@ -10,6 +10,7 @@ from owners outside RCONSOLE_APPS_TRUSTED need an explicit confirmation, and not
 
 Layout: ``<data>/apps/apps.json`` and ``<data>/apps/<name>/{code,data,site}``. ``site`` holds pip
 dependencies; it is not backed up and is rebuilt on first start."""
+import copy
 import hashlib
 import io
 import json
@@ -45,6 +46,9 @@ MAX_ZIP = 64 * 1024 * 1024
 MAX_UNPACKED = 256 * 1024 * 1024
 MAX_FILES = 5000
 STORE_TTL = 600
+DESCRIBE_TTL = 24 * 3600      # an unchanged repository is not read again for this long
+SEARCH_PAGES = 3
+TOPIC = "rconsole-app"             # how other people's apps are found in the store
 RETRY_AFTER_ERROR = 60
 PORTS = range(18000, 19000)
 OWNER_RE = r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})"
@@ -53,6 +57,10 @@ SHELL_WORDS = frozenset({"sudo", "cd", "echo", "exit", "export", "set", "source"
 
 _lock = threading.RLock()
 _store_failed = [0.0, ""]
+_refresh_lock = threading.Lock()
+_files = {}                         # path -> (signature, parsed JSON)
+_local = threading.local()
+EXTRA_KEYS = manifest.LINK_KEYS + ("license", "tags")
 
 
 class AppError(Exception):
@@ -60,13 +68,23 @@ class AppError(Exception):
 
 
 # ------------------------------------------------------------------ registry
-def installed():
-    """``{name: record}`` of every installed app."""
+def _read_json(path):
+    """A JSON file, parsed once per change (both files here are read on every dashboard poll)."""
     try:
-        data = json.loads(REGISTRY.read_text(encoding="utf-8"))
-        return data if isinstance(data, dict) else {}
+        st = os.stat(path)
+        sig = (st.st_mtime_ns, st.st_size, st.st_ino)
+        hit = _files.get(path)
+        if not hit or hit[0] != sig:
+            hit = _files[path] = (sig, json.loads(path.read_text(encoding="utf-8")))
+        return hit[1]
     except (OSError, ValueError):
-        return {}
+        return None
+
+
+def installed():
+    """``{name: record}`` of every installed app (a copy the caller may change)."""
+    data = _read_json(REGISTRY)
+    return copy.deepcopy(data) if isinstance(data, dict) else {}
 
 
 def _write(path, data):
@@ -168,7 +186,7 @@ def _resolve_name(name):
                        "\n".join(f"  app install {a['owner']}/{name}" for a in best))
     owners = trusted_owners()
     if owners:
-        return owners[0], name          # a new repository can be missing from GitHub search for a while
+        return owners[0], name          # not in the store (yet): try the first trusted owner
     raise AppError(f"no app called '{name}'{'; ' + note if note else ''}")
 
 
@@ -294,7 +312,8 @@ def install(source, actor, public=False, yes=False, update=False):
                 os.replace(stage, home / "code")
                 rec = {k: meta[k] for k in ("title", "version", "description", "author", "icon", "entry",
                                             "web", "commands", "background", "requirements")}
-                rec.update(repo=repo, commit=commit, trusted=trusted, public=bool(public or (old or {}).get("public")),
+                rec.update({k: meta[k] for k in EXTRA_KEYS})
+                rec.update(logo=manifest.logo_src(meta["logo_url"], "" if local else repo, commit), repo=repo, commit=commit, trusted=trusted, public=bool(public or (old or {}).get("public")),
                            port=(old or {}).get("port") or (_free_port() if meta["web"] else None),
                            enabled=True, installed=int(time.time()))
                 data = installed()
@@ -421,65 +440,142 @@ def ensure_deps(name, rec):
 
 
 # ------------------------------------------------------------------ store
-def _get_json(url):
+def _session():
+    """One connection per thread: reading many files over a fresh connection each is what is slow."""
     import requests
-    r = requests.get(url, timeout=(5, 15), headers={"Accept": "application/vnd.github+json"})
+    if not hasattr(_local, "session"):
+        _local.session = requests.Session()
+    return _local.session
+
+
+def _get_json(url):
+    """Parsed JSON, or ``None`` if there is no such file or it is not JSON."""
+    r = _session().get(url, timeout=(5, 15), headers={"Accept": "application/vnd.github+json"})
     if r.status_code in (403, 429):
         raise AppError("GitHub is limiting requests from this server; try again in a few minutes")
+    if r.status_code == 404:
+        return None
     r.raise_for_status()
-    return r.json()
-
-
-def _fetch_store():
-    repos = {}
-    for owner in trusted_owners():             # listed directly: search is slow to index new repositories
-        for repo in _get_json(f"https://api.github.com/users/{owner}/repos?per_page=100&sort=updated"):
-            repos[repo["full_name"].lower()] = repo
-    found = _get_json(f"https://api.github.com/search/repositories?q={PREFIX}+in:name&sort=stars&per_page=100")
-    for repo in found.get("items", []):
-        repos.setdefault(repo["full_name"].lower(), repo)
-    wanted = [r for r in repos.values() if r["name"].lower().startswith(PREFIX)][:100]
-
-    def describe(repo):
-        try:
-            data = _get_json(f"https://raw.githubusercontent.com/{repo['full_name']}/HEAD/metadata.json")
-            meta = manifest.validate(data, repo["name"])
-        except Exception:
-            return None                          # no valid metadata.json: not an app
-        owner = repo["owner"]["login"]
-        return {"name": meta["name"], "owner": owner, "repo": repo["full_name"], "title": meta["title"],
-                "version": meta["version"], "description": meta["description"], "icon": meta["icon"],
-                "stars": int(repo.get("stargazers_count") or 0), "trusted": is_trusted(owner),
-                "url": f"https://github.com/{repo['full_name']}"}
-
-    with ThreadPoolExecutor(max_workers=6) as pool:
-        listing = [a for a in pool.map(describe, wanted) if a]
-    return sorted(listing, key=lambda a: (not a["trusted"], -a["stars"], a["name"]))
-
-
-def store(refresh=False):
-    """``(apps, note)``. Cached for ten minutes; an old list is shown when GitHub cannot be reached."""
     try:
-        cache = json.loads(STORE_CACHE.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        cache = None
-    if cache and not refresh and time.time() - cache["at"] < STORE_TTL:
-        return cache["apps"], ""
-    old = cache["apps"] if cache else []
-    if not refresh and time.time() - _store_failed[0] < RETRY_AFTER_ERROR:
-        return old, _store_failed[1]
+        return r.json()
+    except ValueError:
+        return None
+
+
+def _search(page):
+    found = _get_json(f"https://api.github.com/search/repositories?q=topic:{TOPIC}&sort=stars&per_page=100&page={page}")
+    return (found or {}).get("items", [])
+
+
+def _owned(owner):
+    return _get_json(f"https://api.github.com/users/{owner}/repos?per_page=100&sort=pushed") or []
+
+
+def _repositories():
+    """Trusted owners' repositories plus every repository with the topic. Searching by name is no use:
+    GitHub splits "ra-app-" into words, matching far more repositories than a search can return."""
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        owned = list(pool.map(_owned, trusted_owners()))
+    found = _search(1)
+    page = 1
+    batch = found
+    while len(batch) == 100 and page < SEARCH_PAGES:
+        page += 1
+        batch = _search(page)
+        found = found + batch
+    repos = {r["full_name"].lower(): r for group in [*owned, found] for r in group}
+    return {k: r for k, r in repos.items() if r["name"].lower().startswith(PREFIX)}
+
+
+def _entry(repo):
+    """The store entry of a repository, or ``None`` if it has no valid metadata.json."""
+    data = _get_json(f"https://raw.githubusercontent.com/{repo['full_name']}/HEAD/metadata.json")
     try:
-        listing = _fetch_store()
+        meta = manifest.validate(data, repo["name"])
+    except manifest.ManifestError:
+        return None
+    entry = {k: meta[k] for k in ("name", "title", "version", "description", "author", "icon") + EXTRA_KEYS}
+    entry.update(owner=repo["owner"]["login"], repo=repo["full_name"],
+                 logo=manifest.logo_src(meta["logo_url"], repo["full_name"]),
+                 url=f"https://github.com/{repo['full_name']}")
+    return entry
+
+
+def _fetch_store(seen):
+    """``(apps, seen)``. ``seen`` remembers what each repository said, so only changed ones are read."""
+    now = time.time()
+
+    def describe(item):
+        key, repo = item
+        old = seen.get(key)
+        pushed = repo.get("pushed_at")
+        if old and pushed and old["pushed"] == pushed and now - old["at"] < DESCRIBE_TTL:
+            record = old
+        else:
+            try:
+                record = {"pushed": pushed, "at": now, "app": _entry(repo)}
+            except Exception:
+                record = old               # GitHub hiccup: keep what was known, ask again next time
+        if record and record["app"]:
+            owner = record["app"]["owner"]
+            record["app"].update(stars=int(repo.get("stargazers_count") or 0), trusted=is_trusted(owner))
+        return key, record
+
+    with ThreadPoolExecutor(max_workers=12) as pool:
+        seen = {k: r for k, r in pool.map(describe, _repositories().items()) if r}
+    listing = [r["app"] for r in seen.values() if r["app"]]
+    return sorted(listing, key=lambda a: (not a["trusted"], -a["stars"], a["name"])), seen
+
+
+def _cached():
+    data = _read_json(STORE_CACHE)
+    return data if isinstance(data, dict) and isinstance(data.get("apps"), list) else None
+
+
+def _refresh():
+    """Read the store from GitHub and save it. The caller holds ``_refresh_lock``."""
+    try:
+        listing, seen = _fetch_store((_cached() or {}).get("seen") or {})
+        _write(STORE_CACHE, {"at": time.time(), "apps": listing, "seen": seen})
+        _store_failed[:] = [0.0, ""]
     except Exception as e:
-        note = str(e) if isinstance(e, AppError) else "the app store could not be reached"
-        _store_failed[:] = [time.time(), note]
-        return old, note
-    _write(STORE_CACHE, {"at": time.time(), "apps": listing})
-    return listing, ""
+        _store_failed[:] = [time.time(), str(e) if isinstance(e, AppError) else "the app store could not be reached"]
 
 
-def overview(admin, refresh=False):
-    """What the dashboard shows."""
+def _refresh_in_background():
+    if not _refresh_lock.acquire(blocking=False):
+        return                                  # already being read
+
+    def run():
+        try:
+            _refresh()
+        finally:
+            _refresh_lock.release()
+    threading.Thread(target=run, name="rconsole-app-store", daemon=True).start()
+
+
+def store(refresh=False, wait=True):
+    """``(apps, note)``.
+
+    A saved list is answered at once and renewed in the background when it is older than ten minutes.
+    Only ``refresh``, or having no list at all, waits for GitHub, and not even then with ``wait=False``."""
+    cache = _cached()
+    failed = not refresh and time.time() - _store_failed[0] < RETRY_AFTER_ERROR
+    stale = not cache or time.time() - cache["at"] >= STORE_TTL
+    if (refresh or stale) and not failed:
+        if wait and (refresh or not cache):
+            with _refresh_lock:
+                if refresh or not _cached():
+                    _refresh()
+            cache = _cached()
+        else:
+            _refresh_in_background()
+    return (cache["apps"] if cache else []), _store_failed[1]
+
+
+def overview(admin, refresh=False, have=""):
+    """What the dashboard shows. ``have`` is the store stamp the browser already holds: the store is
+    then left out (``None``), so polling costs almost nothing."""
     import services
     rows = []
     for name, rec in sorted(installed().items()):
@@ -488,8 +584,17 @@ def overview(admin, refresh=False):
                      "description": rec["description"], "repo": rec["repo"], "public": rec["public"],
                      "web": bool(rec["web"]), "commands": [c["name"] for c in rec["commands"]],
                      "enabled": rec["enabled"], "service": bool(info),
-                     "running": bool(info and info.get("state") == "running")})
-    out = {"installed": rows, "store": [], "note": ""}
+                     "running": bool(info and info.get("state") == "running"),
+                     "logo": rec.get("logo", ""), "author": rec.get("author", ""),
+                     **{k: rec.get(k, "") for k in manifest.LINK_KEYS}})
+    out = {"installed": rows, "store": [], "note": "", "stamp": "", "loading": False}
     if admin:
-        out["store"], out["note"] = store(refresh)
+        if refresh:
+            _store_failed[:] = [0.0, ""]
+            _refresh_in_background()
+        listing, note = store(wait=False)
+        cache = _cached()
+        stamp = str(cache["at"]) if cache else ""
+        out.update(store=None if stamp and stamp == have else listing, note=note, stamp=stamp,
+                   loading=_refresh_lock.locked())
     return out

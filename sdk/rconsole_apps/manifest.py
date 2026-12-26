@@ -2,6 +2,7 @@
 import json
 import re
 from pathlib import Path
+from urllib.parse import quote, urlsplit
 
 NAME_RE = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,26}[a-z0-9])?\Z")
 COMMAND_RE = re.compile(r"[a-z][a-z0-9_-]{0,30}\Z")
@@ -10,6 +11,9 @@ RESERVED = frozenset({"login", "logout", "api", "static", "ws", "healthz", "cons
                       "dashboard", "mcp", "oauth", "favicon", "robots", "sitemap", "assets", "index",
                       "expose", "serve", "app", "apps"})
 REPO_PREFIX = "ra-app-"
+#: optional keys that hold a web address
+LINK_KEYS = ("creator_link", "docs_link", "homepage", "support_link")
+IMAGE_TYPES = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".ico")
 
 
 class ManifestError(ValueError):
@@ -21,6 +25,41 @@ def _text(data, key, limit, default=""):
     if not isinstance(value, str):
         raise ManifestError(f"'{key}' must be text")
     return " ".join(value.split())[:limit]
+
+
+def _url(data, key, schemes=("https", "http")):
+    value = data.get(key) or ""
+    if not value:
+        return ""
+    ok = isinstance(value, str) and len(value) <= 500 and not re.search(r"[\s\"'<>\\]", value)
+    if ok:
+        try:
+            parts = urlsplit(value)
+            ok = parts.scheme in schemes and bool(parts.hostname)
+        except ValueError:
+            ok = False
+    if not ok:
+        raise ManifestError(f"'{key}' must be a full {' or '.join(schemes)} address")
+    return value
+
+
+def _logo(data):
+    value = data.get("logo_url") or ""
+    if not value or (isinstance(value, str) and "://" in value):
+        return _url(data, "logo_url", ("https",))
+    if (not isinstance(value, str) or len(value) > 200 or value.startswith(("/", "\\")) or ":" in value
+            or ".." in re.split(r"[/\\]", value) or not value.lower().endswith(IMAGE_TYPES)):
+        raise ManifestError("'logo_url' must be an https address or an image file inside the app")
+    return value
+
+
+def logo_src(logo, repo="", ref=""):
+    """The address a browser can load the logo from (``""`` if there is none, or a local file)."""
+    if not logo or logo.startswith("https://"):
+        return logo or ""
+    if not repo:
+        return ""
+    return f"https://raw.githubusercontent.com/{repo}/{ref or 'HEAD'}/{quote(logo)}"
 
 
 def validate(data, repo=None):
@@ -63,7 +102,14 @@ def validate(data, repo=None):
     background = bool(data.get("background", False))
     if not (web or commands or background):
         raise ManifestError("the app does nothing: set 'web', 'commands' or 'background'")
-    return {"name": name, "entry": entry, "web": web, "commands": commands, "background": background,
+    tags = data.get("tags") or []
+    if not isinstance(tags, list) or not all(isinstance(t, str) for t in tags):
+        raise ManifestError("'tags' must be a list of words")
+    links = {key: _url(data, key) for key in LINK_KEYS}
+    return {**links, "logo_url": _logo(data), "license": _text(data, "license", 40),
+            "tags": [t.strip()[:24] for t in tags if t.strip()][:8],
+            "rconsole": _text(data, "rconsole", 20),
+            "name": name, "entry": entry, "web": web, "commands": commands, "background": background,
             "requirements": [r.strip() for r in reqs],
             "title": _text(data, "title", 60) or name,
             "version": _text(data, "version", 20) or "0.0.0",
