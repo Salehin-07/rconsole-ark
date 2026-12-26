@@ -189,6 +189,8 @@ def iter_files():
     # ra-apps: the list, each app's code and data. Installed packages are rebuilt on the next start.
     if (d / "apps" / "apps.json").is_file():
         yield "apps/apps.json", d / "apps" / "apps.json"
+    if (d / "apps" / "kept.json").is_file():
+        yield "apps/kept.json", d / "apps" / "kept.json"
     for a in sorted((d / "apps").glob("*")):
         for sub in ("code", "data"):
             yield from _walk(a / sub, f"apps/{a.name}/{sub}")
@@ -515,7 +517,7 @@ def _allowed(name):
     if parts[0] == "update":
         return name == "update/state.json" or (len(parts) >= 4 and parts[1] == "releases")
     if parts[0] == "apps":
-        return name == "apps/apps.json" or (len(parts) >= 4 and parts[2] in ("code", "data"))
+        return name in ("apps/apps.json", "apps/kept.json") or (len(parts) >= 4 and parts[2] in ("code", "data"))
     if parts[0] == "vm" and len(parts) >= 4:
         return parts[3] in ("distro.json", "setup.json", "deps.json", "home")
     return False

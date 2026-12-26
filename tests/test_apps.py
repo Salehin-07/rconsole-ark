@@ -91,11 +91,64 @@ class Apps(unittest.TestCase):
             self.assertIn(n, names)
             self.assertTrue(backup._allowed(n))
 
-        ok, msg = apps.remove("demo")
+        ok, msg = apps.uninstall("demo", keep_data=True)
         self.assertTrue(ok, msg)
         self.assertIsNone(exposure.get("demo"))
         self.assertIsNone(services.get("app-demo"))
         self.assertTrue((apps.app_dir("demo") / "data" / "keep").is_file())
+
+    def test_uninstall_deletes_or_keeps_data(self):
+        self.assertTrue(apps.install(str(self.src), "ark")[0])
+        data = apps.app_dir("demo") / "data"
+        (data / "keep").write_text("1")
+        self.assertTrue(apps.uninstall("demo", keep_data=True)[0])
+        self.assertIn("demo", apps.kept_data())
+        self.assertIn("apps/kept.json", [n for n, _ in backup.iter_files()])
+        self.assertTrue(backup._allowed("apps/kept.json"))
+        self.assertTrue(apps.install(str(self.src), "ark")[0])
+        self.assertTrue((data / "keep").is_file())
+        self.assertNotIn("demo", apps.kept_data())
+        self.assertTrue(apps.uninstall("demo")[0])
+        self.assertFalse(apps.app_dir("demo").exists())
+
+    def test_kept_data_is_guarded_and_can_be_deleted(self):
+        self.assertTrue(apps.install(str(self.src), "ark")[0])
+        (apps.app_dir("demo") / "data" / "keep").write_text("1")
+        apps.uninstall("demo", keep_data=True)
+        other = self.src.parent / "other"
+        shutil.copytree(self.src, other)
+        ok, msg = apps.install(str(other), "ark", yes=True)
+        self.assertFalse(ok)
+        self.assertIn("data kept from", msg)
+        self.assertTrue(apps.uninstall("demo")[0])
+        self.assertFalse(apps.app_dir("demo").exists())
+        self.assertEqual(apps.kept_data(), {})
+        self.assertFalse(apps.uninstall("..")[0])
+        self.assertFalse(apps.uninstall("demo")[0])
+
+    def test_update_leaves_a_stopped_app_stopped(self):
+        self.assertTrue(apps.install(str(self.src), "ark")[0])
+        apps.set_enabled("demo", "ark", False)
+        self.assertTrue(apps.update("demo", "ark")[0])
+        self.assertFalse(apps.installed()["demo"]["enabled"])
+        self.assertIsNone(services.get("app-demo"))
+
+    def test_store_uses_the_github_backup_token(self):
+        seen = []
+
+        def get(url, timeout, headers):
+            seen.append(headers.get("Authorization"))
+            return mock.Mock(status_code=401 if "Authorization" in headers else 200, json=lambda: [])
+        session = mock.Mock(get=get)
+        with mock.patch.object(apps, "_session", return_value=session), \
+                mock.patch.object(apps.config, "BACKUP_TOKEN", "t0k"):
+            with mock.patch.object(apps.config, "BACKUP_URL", "https://github.com/me/data.git"):
+                self.assertEqual(apps._get_json("https://api.github.com/x"), [])
+            self.assertEqual(seen, ["Bearer t0k", None])          # refused: asked again without it
+            seen.clear()
+            with mock.patch.object(apps.config, "BACKUP_URL", "https://gitlab.com/me/data.git"):
+                apps._get_json("https://api.github.com/x")
+            self.assertEqual(seen, [None])                        # another host's token stays home
 
     def test_untrusted_owner_needs_yes(self):
         with mock.patch.object(apps, "_download", return_value=archive()):

@@ -1102,7 +1102,7 @@ def _perform_app(actor, action, data):
     if action == "app.update":
         ok, msg = apps.update(name, actor, yes=yes)
     elif action == "app.remove":
-        ok, msg = apps.remove(name)
+        ok, msg = apps.uninstall(name, keep_data=data.get("keep_data") is True)
     elif action in ("app.start", "app.stop"):
         ok, msg = apps.set_enabled(name, actor, action == "app.start")
     else:

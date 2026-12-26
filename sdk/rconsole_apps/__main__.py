@@ -29,7 +29,7 @@ def main(argv=None):
     try:
         if argv[:1] == ["new"] and len(argv) == 2:
             name = argv[1].removeprefix(REPO_PREFIX)
-            meta = {"name": name, "title": name.title(), "version": "1.0.0-alpha", "description": "", "logo_url": "",
+            meta = {"name": name, "title": name.title(), "version": "1.0.0", "description": "", "logo_url": "",
                     "author": "", "entry": "main.py", "web": True, "commands": [name]}
             validate(meta)
             folder = Path(REPO_PREFIX + name)

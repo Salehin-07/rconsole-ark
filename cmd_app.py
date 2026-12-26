@@ -9,7 +9,8 @@ app list                         installed apps
 app info <name>                  details of one app
 app install <name|owner/name|url|folder> [--public] [--yes]         (admins)
 app update <name> [--yes]        fetch the newest code, keep data  (admins)
-app remove <name> [--purge]      uninstall (--purge deletes data)  (admins)
+app uninstall <name> [--keep-data]                                  (admins)
+                                 remove the app and its data (--keep-data keeps the data)
 app start|stop <name>            run or pause a web app            (admins)
 app logs <name>                  what the app printed              (admins)
 
@@ -19,14 +20,15 @@ app logs <name>                  what the app printed              (admins)
 
 def _list():
     items = apps.installed()
+    kept = [f"Data kept from {n} (delete: app uninstall {n})" for n in sorted(apps.kept_data())]
     if not items:
-        return "No apps installed. See what is available:  app store"
+        return "\n".join(["No apps installed. See what is available:  app store", *kept])
     out = []
     for name, r in sorted(items.items()):
         where = f"/{name}/" if r["web"] else ", ".join(c["name"] for c in r["commands"]) or "background"
         flags = "" if r["enabled"] else "  (stopped)"
         out.append(f"{r['icon'] or '-'} {name:<20} {r['version']:<8} {where}{flags}")
-    return "\n".join(out)
+    return "\n".join(out + kept)
 
 
 def _store(word):
@@ -46,8 +48,8 @@ def cmd_app(ctx, args):
         return USAGE
     action, rest = args[0], [a for a in args[1:] if not a.startswith("--")]
     flags = {a for a in args[1:] if a.startswith("--")}
-    if flags - {"--public", "--yes", "--purge"}:
-        return "app: unknown option " + " ".join(sorted(flags - {"--public", "--yes", "--purge"}))
+    if flags - {"--public", "--yes", "--keep-data", "--purge"}:
+        return "app: unknown option " + " ".join(sorted(flags - {"--public", "--yes", "--keep-data", "--purge"}))
     if action == "list":
         return _list()
     if action == "info":
@@ -69,7 +71,9 @@ def cmd_app(ctx, args):
     if action == "update":
         return apps.update(name, ctx["username"], yes="--yes" in flags)[1]
     if action in ("remove", "uninstall"):
-        return apps.remove(name, purge="--purge" in flags)[1]
+        if "--keep-data" in flags and "--purge" in flags:
+            return "app: use either --keep-data or --purge, not both"
+        return apps.uninstall(name, keep_data="--keep-data" in flags)[1]
     if action in ("start", "stop"):
         return apps.set_enabled(name, ctx["username"], action == "start")[1]
     if action == "logs":

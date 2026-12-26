@@ -1,6 +1,6 @@
 # Rconsole features
 
-Every feature of Rconsole 1.10.0-alpha1, by area. This is the **map**; the details live in
+Every feature of Rconsole 1.10.0, by area. This is the **map**; the details live in
 [COMMANDS.md](COMMANDS.md) (each command, option and example), [README.md](README.md) (setup, configuration,
 security model), [DEPLOY.md](DEPLOY.md) and [FREE_HOSTING.md](FREE_HOSTING.md). A test fails when a command exists
 that is not mentioned here or in COMMANDS.md.
@@ -140,6 +140,7 @@ persistent `/root`. You are `root` inside and can install anything; no host priv
 
 `app` and Dashboard > Apps install apps that users publish as `ra-app-<name>` GitHub repositories: a page at
 `/<name>/`, console commands, or a background job. Apps are **not sandboxed**, so only admins install them.
+`app uninstall` deletes an app and its data (`--keep-data` keeps the data).
 `RCONSOLE_APPS_TRUSTED` lists owners who need no `--yes`. See [docs/apps.md](docs/apps.md).
 
 ## 6. Free-tier survival

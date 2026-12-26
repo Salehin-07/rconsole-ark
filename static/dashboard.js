@@ -371,6 +371,13 @@
       body: "An app is not sandboxed: it can read and change everything this console can. Install only code you trust." }))) return;
     act({ action: "app.install", source, yes: true });
   }
+  async function uninstallApp(a) {
+    const keep = await dialog({ ico: "alert", title: "Uninstall " + a.title + "?", danger: true,
+      body: "Keep its data to have it back if you install the app again. Deleted data cannot be recovered.",
+      actions: [{ label: "Cancel", value: null, cls: "ghost" }, { label: "Keep data", value: true },
+                { label: "Delete everything", value: false, cls: "danger" }] });
+    if (keep === true || keep === false) act({ action: "app.remove", name: a.name, keep_data: keep });
+  }
   function installedBox(apps) {
     const rows = apps.map((a) => h("tr", {},
       appCell("installed", a, a.web ? `/${a.name}/` : ""),
@@ -380,7 +387,7 @@
         a.web ? btn(a.enabled ? "Stop" : "Start", () => act({ action: a.enabled ? "app.stop" : "app.start", name: a.name })) : null,
         a.service ? btn("Logs", () => showLog("service", "", "app-" + a.name, a.title)) : null,
         btn("Update", () => act({ action: "app.update", name: a.name }, { confirm: { title: "Update " + a.title + "?", body: "Fetches the newest code. Your data is kept.", ok: "Update" } })),
-        btn("Remove", () => act({ action: "app.remove", name: a.name }, { confirm: { title: "Remove " + a.title + "?", body: "The app's data is kept.", ok: "Remove" } }), "danger"))) : td("")));
+        btn("Uninstall", () => uninstallApp(a), "danger"))) : td("")));
     return h("div", {}, h("h2", { class: "sec" }, "Installed apps"),
       table(["App", "Version", "Commands", "State", ""], rows, "No apps installed yet."));
   }

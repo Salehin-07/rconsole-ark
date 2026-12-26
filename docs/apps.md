@@ -11,7 +11,8 @@ app install someone/notes     # install (admins); a local folder works too
 app list
 app logs notes
 app update notes              # newest code, data kept
-app remove notes              # add --purge to delete its data
+app uninstall notes           # deletes the app and its data
+app uninstall notes --keep-data   # keeps the data for a later reinstall
 ```
 
 The same actions are under Dashboard > Apps.
@@ -36,6 +37,10 @@ It lists public repositories called `ra-app-*` with a valid `metadata.json`: all
 anyone else's that has the GitHub topic **`rconsole-app`**. Trusted owners come first, then stars. Search by name, description, author or tag. A saved list is shown at once; if it is older than ten
 minutes it is renewed in the background, and only repositories that changed are read again. **Refresh list**
 renews it now.
+
+If backups go to a **GitHub** repository (`RCONSOLE_BACKUP_URL` and `RCONSOLE_BACKUP_TOKEN`), the store is
+read with that token, which raises GitHub's rate limit a lot. It is sent only to GitHub, private repositories
+are never listed, and if GitHub refuses it the store is read without it.
 
 ## Write your own
 

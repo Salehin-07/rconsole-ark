@@ -3,6 +3,23 @@
 All notable changes. The format follows [Keep a Changelog](https://keepachangelog.com/); versions follow
 [Semantic Versioning](https://semver.org/).
 
+## 1.10.0 — 2026-12-26
+
+The first final release of apps.
+
+### Added
+- `app uninstall <name>` removes an app and its data; `--keep-data` keeps the data for a later reinstall. Also in Dashboard > Apps.
+- The app store is read with the backup repository's token when that repository is on GitHub.
+- Vendored app library 1.0.0.
+
+### Changed
+- `app remove` is now the same as `app uninstall`: **it deletes the data** unless `--keep-data` is given.
+
+### Fixed
+- Data kept after removing an app could not be deleted afterwards.
+- Another repository with the same app name could take over kept data.
+- Updating a stopped app started it again.
+
 ## 1.10.0-alpha1 — 2026-12-26
 
 ### Added

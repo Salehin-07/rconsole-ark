@@ -28,6 +28,7 @@ import time
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path, PurePosixPath
+from urllib.parse import urlsplit
 
 import config
 
@@ -41,6 +42,7 @@ from rconsole_apps import manifest  # noqa: E402
 ROOT = config.DATA_DIR / "apps"
 REGISTRY = ROOT / "apps.json"
 STORE_CACHE = ROOT / "store.json"
+KEPT = ROOT / "kept.json"          # uninstalled apps whose data was kept: name -> repository
 PREFIX = manifest.REPO_PREFIX
 MAX_ZIP = 64 * 1024 * 1024
 MAX_UNPACKED = 256 * 1024 * 1024
@@ -291,6 +293,10 @@ def install(source, actor, public=False, yes=False, update=False):
                     return False, f"'{name}' is already installed (use: app update {name})"
                 if old and old["repo"].lower() != repo.lower():
                     return False, f"'{name}' was installed from {old['repo']}; remove it first"
+                before = None if old else kept_data().get(name)
+                if before and before.lower() != repo.lower():
+                    return False, (f"data kept from {before} is still here; delete it first "
+                                   f"(app uninstall {name}) so another app cannot read it")
                 need = str(json.loads((stage / "metadata.json").read_text("utf-8-sig")).get("rconsole") or "")
                 if need and _version_tuple(need) > _version_tuple(__version__):
                     return False, f"'{name}' needs Rconsole {need}; this is {__version__}"
@@ -315,25 +321,31 @@ def install(source, actor, public=False, yes=False, update=False):
                 rec.update({k: meta[k] for k in EXTRA_KEYS})
                 rec.update(logo=manifest.logo_src(meta["logo_url"], "" if local else repo, commit), repo=repo, commit=commit, trusted=trusted, public=bool(public or (old or {}).get("public")),
                            port=(old or {}).get("port") or (_free_port() if meta["web"] else None),
-                           enabled=True, installed=int(time.time()))
+                           enabled=(old or {}).get("enabled", True), installed=int(time.time()))
                 data = installed()
                 data[name] = rec
                 _write(REGISTRY, data)
                 try:
-                    _start(name, rec, actor)
+                    if rec["enabled"]:
+                        _start(name, rec, actor)
                 except AppError as e:
                     if old:
                         data[name] = old
                         shutil.rmtree(home / "code", ignore_errors=True)
                         os.replace(previous, home / "code")
                         _write(REGISTRY, data)
-                        _start(name, old, actor)
+                        if old["enabled"]:
+                            _start(name, old, actor)
                     else:
                         del data[name]
                         _write(REGISTRY, data)
-                        shutil.rmtree(home, ignore_errors=True)
+                        shutil.rmtree(home / "code" if before else home, ignore_errors=True)
                     return False, str(e)
                 shutil.rmtree(previous, ignore_errors=True)
+                if before:
+                    kept = kept_data()
+                    kept.pop(name, None)
+                    _write(KEPT, kept)
         except AppError as e:
             return False, str(e)
         except OSError as e:
@@ -355,22 +367,43 @@ def update(name, actor, yes=False):
     return install(source, actor, yes=yes, update=True)
 
 
-def remove(name, purge=False):
+def kept_data():
+    """``{name: repo}`` of uninstalled apps whose data was kept."""
+    data = _read_json(KEPT)
+    return dict(data) if isinstance(data, dict) else {}
+
+
+def uninstall(name, keep_data=False):
+    """Remove an app and, unless ``keep_data``, everything it stored. Also deletes data kept earlier."""
+    name = (name or "").lower()
+    if not manifest.NAME_RE.match(name):        # it becomes a folder name below
+        return False, f"'{name}' is not a valid app name"
     with _lock:
         data = installed()
         rec = data.pop(name, None)
-        if not rec:
-            return False, f"'{name}' is not installed"
-        _stop(name)
-        _write(REGISTRY, data)
+        kept = kept_data()
         home = app_dir(name)
-        for sub in ("code", "site", "previous") + (("data",) if purge else ()):
+        if not rec:
+            if keep_data or not (name in kept or (home / "data").is_dir()):
+                return False, f"'{name}' is not installed"
+        else:
+            _stop(name)
+            _write(REGISTRY, data)
+        for sub in ("code", "site", "previous"):
             shutil.rmtree(home / sub, ignore_errors=True)
-        try:
-            home.rmdir()
-        except OSError:
-            return True, f"Removed {name}. Its files are kept in {home / 'data'} (app remove --purge deletes them)."
-        return True, f"Removed {name}."
+        holds = keep_data and (home / "data").is_dir() and any((home / "data").iterdir())
+        if holds:
+            kept[name] = rec["repo"]
+        else:
+            kept.pop(name, None)
+            shutil.rmtree(home, ignore_errors=True)
+        _write(KEPT, kept)
+        if holds:
+            return True, (f"Uninstalled {name}. Its data is kept and comes back if you install it again "
+                          f"(app uninstall {name} deletes it).")
+        if home.exists():
+            return False, f"Uninstalled {name}, but some files in {home} could not be deleted."
+        return True, f"Uninstalled {name} and deleted its data." if rec else f"Deleted the kept data of {name}."
 
 
 def set_enabled(name, actor, on):
@@ -448,9 +481,31 @@ def _session():
     return _local.session
 
 
+def _github_token():
+    """The backup repository's token, only if that repository is on GitHub: another host's token is never
+    sent to GitHub. Read at call time, because the dashboard can change both settings."""
+    try:
+        host = urlsplit(config.BACKUP_URL or "").hostname
+    except ValueError:
+        return ""
+    return (config.BACKUP_TOKEN or "").strip() if host == "github.com" else ""
+
+
+def _request(url):
+    """GET from GitHub, with the token if there is one (a much higher rate limit). A token that is
+    expired, restricted or used up must not break the store, so any refusal is asked again without it."""
+    headers = {"Accept": "application/vnd.github+json"}
+    token = _github_token()
+    if token:
+        r = _session().get(url, timeout=(5, 15), headers={**headers, "Authorization": f"Bearer {token}"})
+        if r.status_code == 200:
+            return r
+    return _session().get(url, timeout=(5, 15), headers=headers)
+
+
 def _get_json(url):
     """Parsed JSON, or ``None`` if there is no such file or it is not JSON."""
-    r = _session().get(url, timeout=(5, 15), headers={"Accept": "application/vnd.github+json"})
+    r = _request(url)
     if r.status_code in (403, 429):
         raise AppError("GitHub is limiting requests from this server; try again in a few minutes")
     if r.status_code == 404:
@@ -483,7 +538,8 @@ def _repositories():
         page += 1
         batch = _search(page)
         found = found + batch
-    repos = {r["full_name"].lower(): r for group in [*owned, found] for r in group}
+    repos = {r["full_name"].lower(): r for group in [*owned, found] for r in group
+             if not r.get("private")}      # a token can see private repositories; the store is public
     return {k: r for k, r in repos.items() if r["name"].lower().startswith(PREFIX)}
 
 
