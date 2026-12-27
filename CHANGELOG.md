@@ -3,6 +3,14 @@
 All notable changes. The format follows [Keep a Changelog](https://keepachangelog.com/); versions follow
 [Semantic Versioning](https://semver.org/).
 
+## 1.10.3 — 2026-12-27
+
+### Added
+- Apps with `lazy_data` that send a file with `File` now fetch its placeholder automatically.
+
+### Changed
+- Vendored app library 1.0.3.
+
 ## 1.10.2 — 2026-12-27
 
 ### Fixed

@@ -13,7 +13,7 @@ import traceback
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, unquote, urlsplit
+from urllib.parse import parse_qs, quote, unquote, urlsplit
 
 mimetypes.add_type("application/wasm", ".wasm")
 mimetypes.add_type("text/javascript", ".js")
@@ -21,6 +21,31 @@ mimetypes.add_type("text/javascript", ".mjs")
 
 SAFE_METHODS = ("GET", "HEAD", "OPTIONS")
 MAX_BODY = 8 * 1024 * 1024          # for body()/json(); save_to() streams and takes its own limit
+
+
+PLACEHOLDER = b"#RCONSOLE-REMOTE-FILE v1\n"  # what repo storage leaves in place of a large file
+
+
+def is_placeholder(path):
+    """Is this file still in repo storage? Only happens to apps with ``"lazy_data": true``."""
+    try:
+        with open(path, "rb") as f:
+            return f.read(len(PLACEHOLDER)) == PLACEHOLDER
+    except OSError:
+        return False
+
+
+def _fetch_first(path):
+    """For a placeholder in the app's data folder: the reply that asks Rconsole to bring the file back."""
+    data = os.environ.get("RA_APP_DATA")
+    if not data or not is_placeholder(path):
+        return None
+    try:
+        rel = Path(path).resolve().relative_to(Path(data).resolve()).as_posix()
+    except ValueError:
+        return None
+    return Response("This file is still in repo storage. Reload to try again.", 409, "text/plain; charset=utf-8",
+                    {"X-Rconsole-Hydrate": "app-data:" + quote(rel)})
 
 
 class HTTPError(Exception):
@@ -323,6 +348,10 @@ def _send(handler, res):
 
 
 def _send_file(handler, res):
+    wait = _fetch_first(res.path)
+    if wait:
+        _send(handler, wait)
+        return
     try:
         f = open(res.path, "rb")
     except OSError:
