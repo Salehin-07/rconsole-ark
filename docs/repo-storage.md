@@ -10,6 +10,7 @@ in the dashboard (**Storage**) or with `RCONSOLE_STORAGE`.
 |---|---|
 | the **workspace** (the host shell's home, `/home/rconsole`) | `/root`, `/etc`, `/proc`, `/app`, `/usr`, `/var` and the other system folders |
 | each Linux system's `/home`, `/srv` and `/data` | `node_modules`, virtualenvs, `__pycache__` and other caches (they are rebuilt) |
+| each app's `data/` folder, on the host and in VMs ([App data](#app-data)) | app code and packages (they are in [backups](backup.md)) |
 
 ## How it works
 
@@ -70,3 +71,5 @@ Each app's `data/` folder is stored too. It is restored in full unless the app s
 `metadata.json`. Such an app gets placeholders for large files and asks for one by answering a `GET` with the
 header `X-Rconsole-Hydrate: app-data:<path inside data/, URL-quoted>`. Uninstalling an app deletes its stored
 data; `--keep-data` keeps it.
+
+Apps built with `rconsole-apps` 1.0.3 send that header themselves when `File` meets a placeholder.

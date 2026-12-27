@@ -141,6 +141,7 @@ persistent `/root`. You are `root` inside and can install anything; no host priv
 `app` and Dashboard > Apps install apps that users publish as `ra-app-<name>` GitHub repositories: a page at
 `/<name>/`, console commands, or a background job. Apps are **not sandboxed**, so only admins install them.
 `app uninstall` deletes an app and its data (`--keep-data` keeps the data).
+With repo storage on, app data is stored in the repo too; apps with `lazy_data` fetch large files on first use.
 `RCONSOLE_APPS_TRUSTED` lists owners who need no `--yes`. See [docs/apps.md](docs/apps.md).
 
 ## 6. Free-tier survival

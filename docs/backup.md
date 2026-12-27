@@ -39,6 +39,7 @@ Then in the console: `sudo backup` shows the target, whether it is encrypted, th
 | The **workspace** (the host shell's persistent folder, `/home/rconsole` in Docker) | `node_modules`, Python virtualenvs, `.cache`, `.npm`, `site-packages`, Cargo and Go caches |
 | Each Linux system's **`/root`** (its home) | Files over 20 MB, symbolic links |
 | Which systems exist, their setup profiles and a dependency list (`deps.json`) | Files outside `/root` in a VM (`/etc`, `/opt`, `/usr/local`) and custom apt repositories |
+| Apps: their list, code and `data/` (with [repo storage](repo-storage.md), stored data is left out of the snapshot) | |
 | Service definitions (`services.json`) and exposures (`exposed.json`) | Logs and the updater's scratch and rollback copies |
 | The verified release installed by `rconsole update` | |
 

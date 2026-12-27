@@ -106,6 +106,7 @@ The proxy streams uploads and downloads over 1 MB (responses need a `Content-Len
 
 ## Files the user can see
 
-`RA_APP_DATA` is private to the app. `RA_APP_WORKSPACE` is the folder the file manager and host shell show: put files there that people should copy in or out.
+Keep an app's files in `RA_APP_DATA`, and share what people should copy in or out with `files` (above). The
+data folder is backed up, and with repo storage on it is stored in the repo ([details](repo-storage.md#app-data)).
 
-With repo storage on, a large file there may be a placeholder starting with `#RCONSOLE-REMOTE-FILE`. To get the real file, answer a GET with status 409 and the header `X-Rconsole-Hydrate: <URL-quoted path inside the workspace>`; Rconsole fetches it and repeats the request once.
+An app may also use `RA_APP_WORKSPACE`, the host shell's folder (a VM's `/root`). With repo storage on, a large file there may be a placeholder starting with `#RCONSOLE-REMOTE-FILE`. To get the real file, answer a GET with status 409 and the header `X-Rconsole-Hydrate: <URL-quoted path inside the workspace>`; Rconsole fetches it and repeats the request once.
