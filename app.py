@@ -801,14 +801,25 @@ class _Sized:
         return self.size
 
 
-def _hydrate_for_app(value):
+def _hydrate_for_app(value, name="", port=None):
     """An app met a repo-storage placeholder and asked for the real file (workspace-relative, URL-quoted)."""
     from urllib.parse import unquote
 
     import gitstore
-    key = gitstore.key_for(config.WORKSPACE_DIR / unquote(value))
-    if not key or not key.startswith("host/"):
-        return False
+    if value.startswith("app-data:"):            # a file in the asking app's own data folder, nothing else
+        import apps
+        rec = apps.installed().get(name)
+        parts = unquote(value[len("app-data:"):]).split("/")
+        if not rec or rec.get("port") != port or any(p in ("", ".", "..") for p in parts):
+            return False
+        data = apps.app_dir(name, rec) / "data"
+        key = gitstore.key_for(data.joinpath(*parts))
+        if not key or not gitstore.APP_DATA.match(key) or f"apps/{name}/data/" not in key:
+            return False
+    else:
+        key = gitstore.key_for(config.WORKSPACE_DIR / unquote(value))
+        if not key or not key.startswith("host/"):
+            return False
     try:
         return gitstore.hydrate([key]) > 0
     except (gitstore.StoreError, OSError) as e:
@@ -857,7 +868,7 @@ def _proxy_to(port, rest, label, prefix, rewrite=False, hydrated=False):
         app.logger.warning("proxy %s failed: %s", label, last_err)
         abort(502)
     want = resp.headers.get("X-Rconsole-Hydrate")
-    if want and not hydrated and request.method == "GET" and _hydrate_for_app(want):
+    if want and not hydrated and request.method == "GET" and _hydrate_for_app(want, label, port):
         resp.close()
         return _proxy_to(port, rest, label, prefix, rewrite, hydrated=True)
     excluded = {"content-length", "content-encoding", "transfer-encoding",

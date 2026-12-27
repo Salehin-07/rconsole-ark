@@ -191,9 +191,12 @@ def iter_files():
         yield "apps/apps.json", d / "apps" / "apps.json"
     if (d / "apps" / "kept.json").is_file():
         yield "apps/kept.json", d / "apps" / "kept.json"
+    def not_in_repo(items):
+        return ((arc, p) for arc, p in items if not gitstore.holds(arc, p))
+
     for a in sorted((d / "apps").glob("*")):
-        for sub in ("code", "data"):
-            yield from _walk(a / sub, f"apps/{a.name}/{sub}")
+        yield from _walk(a / "code", f"apps/{a.name}/code")
+        yield from not_in_repo(_walk(a / "data", f"apps/{a.name}/data"))
     vm = d / "vm"
     try:
         users = [u for u in vm.iterdir() if u.is_dir() and u.name not in ("bin", "cache", "tmp")]
@@ -209,7 +212,7 @@ def iter_files():
             for a in sorted((v / "apps").glob("*")):
                 for sub in ("code", "data"):
                     if not (a.is_symlink() or (a / sub).is_symlink()):     # the VM must not point us elsewhere
-                        yield from _walk(a / sub, f"{base}/apps/{a.name}/{sub}")
+                        yield from not_in_repo(_walk(a / sub, f"{base}/apps/{a.name}/{sub}"))
 
 
 def _walk(root, arc_root):

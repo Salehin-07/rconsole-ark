@@ -135,6 +135,7 @@ def validate(data, repo=None):
             "name": name, "entry": entry, "web": web, "commands": commands, "background": background,
             "requirements": [r.strip() for r in reqs],
             "files": _files(data),
+            "lazy_data": data.get("lazy_data") is True,
             "title": _text(data, "title", 60) or name,
             "version": _text(data, "version", 20) or "0.0.0",
             "description": _text(data, "description", 300),

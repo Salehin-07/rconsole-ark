@@ -474,6 +474,7 @@ def install(source, actor, public=False, yes=False, update=False, system=None):
                         home.mkdir(parents=True, exist_ok=True)
                         shutil.move(str(was / "data"), str(home / "data"))
                         shutil.rmtree(was, ignore_errors=True)
+                        _forget_data(name, kept_records()[name])
                 (home / "data").mkdir(parents=True, exist_ok=True)
                 if not _solid(home / "data", home.parent):
                     return False, f"the data folder of '{name}' is a link; remove it first"
@@ -488,7 +489,7 @@ def install(source, actor, public=False, yes=False, update=False, system=None):
                     os.replace(home / "code", previous)
                 os.replace(stage, home / "code")
                 rec = {k: meta[k] for k in ("title", "version", "description", "author", "icon", "entry",
-                                            "web", "commands", "background", "requirements", "files")}
+                                            "web", "commands", "background", "requirements", "files", "lazy_data")}
                 rec.update(place)
                 rec.update({k: meta[k] for k in EXTRA_KEYS})
                 rec.update(logo=manifest.logo_src(meta["logo_url"], "" if local else repo, commit), repo=repo, commit=commit, trusted=trusted, public=bool(public or (old or {}).get("public")),
@@ -540,6 +541,19 @@ def update(name, actor, yes=False):
     return install(source, actor, yes=yes, update=True)
 
 
+def _data_prefix(name, rec):
+    """The repo-storage key of an app's data folder."""
+    system = system_of(rec)
+    if system == HOST:
+        return f"apps/{name}/data"
+    return "vm/" + (app_dir(name, rec) / "data").relative_to(config.VM_DIR).as_posix()
+
+
+def _forget_data(name, rec):
+    import gitstore
+    gitstore.forget(_data_prefix(name, rec))
+
+
 def kept_records():
     """``{name: {repo, system, owner}}`` of uninstalled apps whose data was kept."""
     data = _read_json(KEPT)
@@ -563,6 +577,7 @@ def uninstall(name, keep_data=False):
         rec = data.pop(name, None)
         kept = kept_records()
         home = app_dir(name, rec)
+        where = rec or kept.get(name) or {"system": HOST}
         if not rec:
             if keep_data or not (name in kept or (home / "data").is_dir()):
                 return False, f"'{name}' is not installed"
@@ -579,6 +594,7 @@ def uninstall(name, keep_data=False):
         else:
             kept.pop(name, None)
             shutil.rmtree(home, ignore_errors=True)
+            _forget_data(name, where)
         _write(KEPT, kept)
         if holds:
             return True, (f"Uninstalled {name}. Its data is kept and comes back if you install it again "
@@ -613,6 +629,9 @@ def forget_system(owner, vm):
     with _lock:
         data, kept = installed(), kept_records()
         gone = [n for n, r in data.items() if system_of(r) == system and r.get("owner") == owner]
+        if gone or [n for n, r in kept.items() if r.get("system") == system and r.get("owner") == owner]:
+            import gitstore
+            gitstore.forget(f"vm/{owner}/{vm}/apps")
         for name in gone:
             _stop(name)
             del data[name]
@@ -678,6 +697,8 @@ def clear():
     """Delete every app (factory reset)."""
     with _lock:
         shutil.rmtree(ROOT, ignore_errors=True)
+        import gitstore
+        gitstore.forget("apps")
 
 
 def command_for(word):

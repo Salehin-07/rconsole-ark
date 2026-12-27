@@ -57,7 +57,7 @@ class ProxyTests(unittest.TestCase):
         Upstream.wanted = True
         with mock.patch.object(console, "_hydrate_for_app", return_value=True) as fetch:
             self.assertEqual(self.call("stub")[0], 200)
-        fetch.assert_called_once_with("games/a%20b.nes")
+        fetch.assert_called_once_with("games/a%20b.nes", mock.ANY, mock.ANY)
 
 
 if __name__ == "__main__":

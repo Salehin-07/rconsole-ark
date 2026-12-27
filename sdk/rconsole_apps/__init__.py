@@ -2,5 +2,5 @@
 from .app import App, File, HTTPError, Request, Response
 from .manifest import ManifestError, validate
 
-__version__ = "1.0.1"
+__version__ = "1.0.2"
 __all__ = ["App", "File", "HTTPError", "Request", "Response", "ManifestError", "validate", "__version__"]

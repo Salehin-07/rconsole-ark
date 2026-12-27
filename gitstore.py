@@ -608,7 +608,7 @@ def _load_state():
     except (OSError, ValueError):
         raw = {}
     with _lock:
-        for k in ("head", "man", "store", "local", "blobs", "pins", "synced_roots", "orphans", "provider"):
+        for k in ("head", "man", "store", "local", "blobs", "pins", "synced_roots", "orphans", "provider", "forget"):
             if k in raw:
                 STATE[k] = raw[k]
         STUBS.clear()
@@ -633,6 +633,71 @@ def _save_state():
 
 
 # ----------------------------------------------------------------------------- roots and keys
+# ra-apps keep their files in <app>/data: host apps under apps/, a VM's apps beside its root filesystem.
+APP_DATA = re.compile(r"^(apps/[a-z0-9-]+/data|vm/[^/]+/[^/]+/apps/[a-z0-9-]+/data)(?=/|$)")
+
+
+def _app_root(prefix):
+    """The folder of an app-data prefix (it need not exist yet), or ``None`` if a link stands in the way."""
+    parts = prefix.split("/")
+    if any(p in (".", "..") for p in parts):
+        return None
+    if parts[0] == "apps":
+        cur, rest = Path(config.DATA_DIR), parts
+    else:
+        cur, rest = Path(config.VM_DIR) / parts[1] / parts[2], parts[3:]
+    for comp in rest:                                   # a VM must not be able to point us elsewhere
+        cur = cur / comp
+        if cur.is_symlink():
+            return None
+    return cur
+
+
+def _app_roots():
+    found = [(f"apps/{d.parent.name}/data", d) for d in Path(config.DATA_DIR).glob("apps/*/data")]
+    for d in Path(config.VM_DIR).glob("*/*/apps/*/data"):
+        found.append(("vm/" + d.relative_to(config.VM_DIR).as_posix(), d))
+    return [(p, d) for p, d in sorted(found) if APP_DATA.match(p) and _app_root(p) == d and d.is_dir()]
+
+
+def _eager(key):
+    """App data that must always be really on disk: apps cannot read placeholders unless they say so."""
+    m = APP_DATA.match(key)
+    if not m:
+        return False
+    import apps
+    name = m.group(1).split("/")[-2]
+    rec = apps.installed().get(name) or apps.kept_records().get(name) or {}
+    return not rec.get("lazy_data")
+
+
+def forget(prefix):
+    """The files under ``prefix`` were deleted on purpose (an uninstall): drop them from the repo too."""
+    with _lock:
+        STATE["forget"] = sorted(set(STATE.get("forget", [])) | {prefix})
+    _save_state()
+    kick()
+
+
+def _forgotten(key):
+    return any(key == p or key.startswith(p + "/") for p in STATE.get("forget", []))
+
+
+def holds(key, path):
+    """Is ``path``, as it is now, safely stored in the repo? Then a snapshot can leave it out."""
+    if not active() or _blocked:
+        return False
+    with _lock:
+        rec = STATE["local"].get(key)
+    if not rec or not (rec.get("ok") or rec.get("stub")):
+        return False
+    try:
+        st = os.lstat(path)
+    except OSError:
+        return False
+    return st.st_mtime_ns == rec.get("m") and st.st_size == rec.get("disk")
+
+
 def roots():
     """``[(key_prefix, host_dir)]`` for everything that is stored in the repo and exists on this disk."""
     out = []
@@ -654,7 +719,7 @@ def roots():
                 continue
             for pre in VM_PREFIXES:
                 out.append((f"vm/{u.name}/{v.name}/{pre}", rootfs / pre))
-    return out
+    return out + _app_roots()
 
 
 def _real(p):
@@ -678,6 +743,10 @@ def key_for(host_path):
 
 
 def _root_of(key):
+    m = APP_DATA.match(key)
+    if m:
+        hd = _app_root(m.group(1))
+        return (m.group(1), hd) if hd else (None, None)
     for prefix, hd in roots():
         if key == prefix or key.startswith(prefix + "/"):
             return prefix, hd
@@ -986,10 +1055,10 @@ def _scan():
     if len(_hot_since) > 5000:
         for k in [k for k in _hot_since if k not in seen_keys]:
             _hot_since.pop(k, None)
-    dels = []
     with _lock:
+        dels = [k for k in set(STATE["man"]) | set(local) if k not in seen_keys and _forgotten(k)]
         for key, rec in local.items():
-            if key in seen_keys:
+            if key in seen_keys or _forgotten(key):
                 continue
             prefix, hd = _root_of(key)
             if prefix is None or prefix not in seen_roots:
@@ -1014,6 +1083,13 @@ def kick():
         _wake.set()
 
 
+def _done_forgetting(prefixes):
+    if prefixes:
+        with _lock:
+            STATE["forget"] = sorted(set(STATE.get("forget", [])) - prefixes)
+        _save_state()
+
+
 def sync_once(reason="scheduled", force=False):
     """Scan, upload what changed, evict if the cache is full. Returns ``(ok, message)``; never raises."""
     if not active():
@@ -1026,8 +1102,10 @@ def sync_once(reason="scheduled", force=False):
         if not _switch_provider():
             return False, _S["last_error"]
         _set(state="scanning", message="looking for changes")
+        forgetting = set(STATE.get("forget", []))
         puts, dels, seen_roots, hot = _scan()
         if not puts and not dels and not force:
+            _done_forgetting(forgetting)
             _evict_if_needed()
             _maybe_gc()
             _set(state="idle", message="", last_ok=True, last_error="", last_time=time.time())
@@ -1035,6 +1113,8 @@ def sync_once(reason="scheduled", force=False):
                 _wake.set()
             return True, "no changes"
         ok, msg = _apply(puts, dels, reason)
+        if ok:
+            _done_forgetting(forgetting)
         _evict_if_needed()
         _maybe_gc()
         _set(state="idle", message="")
@@ -1524,7 +1604,7 @@ def evict(key):
         with _lock:
             rec = STATE["local"].get(key)
             entry = STATE["man"].get(key)
-        if not rec or not entry or rec.get("stub") or not rec.get("ok") or key in STATE["pins"]:
+        if not rec or not entry or rec.get("stub") or not rec.get("ok") or key in STATE["pins"] or _eager(key):
             return False
         path = _safe_target(key, create_dirs=False)
         st = os.lstat(path)
@@ -1565,8 +1645,13 @@ def materialize(prefix_filter=None, log=print):
         small = []
         for key, e in sorted(man.items()):
             pre, _hd = _root_of(key)
-            if pre is None or pre not in wanted_prefix:
+            if pre is None or _forgotten(key):
                 continue
+            if pre not in wanted_prefix:
+                # app data is restored before the app's folder exists
+                if not APP_DATA.match(pre) or (prefix_filter and not pre.startswith(prefix_filter)):
+                    continue
+                wanted_prefix.append(pre)
             small.append((key, e))
         restored = stubs = 0
         small_paths = {}
@@ -1601,7 +1686,10 @@ def materialize(prefix_filter=None, log=print):
                         st = os.lstat(path)
                         _write_local(key, {"t": "f", "s": e["s"], "m": st.st_mtime_ns, "disk": st.st_size,
                                            "stub": True, "at": 0})
-                        stubs += 1
+                        if _eager(key):
+                            hydrate([key], rd=rd)
+                        else:
+                            stubs += 1
                     else:
                         whole = _hash_new()
                         part = str(path) + ".rcpart"
@@ -1884,7 +1972,7 @@ def forget_everything():
     global _booted, _blocked
     with _lock:
         STATE.update({"head": None, "man": {}, "store": {}, "local": {}, "blobs": [], "pins": [], "synced_roots": [],
-                      "orphans": {}})
+                      "orphans": {}, "forget": []})
         STATE.pop("provider", None)
         STUBS.clear()
         _last_up.clear()

@@ -63,3 +63,10 @@ The **Settings** page edits every environment option. Values are saved in `data/
 the environment variable of the same name; **Reset** returns to it. Most changes apply immediately; the ones that
 cannot (port, threads, log level, proxy trust, supervisor) are marked *restart* and the page offers a restart button.
 Tokens and passphrases are write-only.
+
+## App data
+
+Each app's `data/` folder is stored too. It is restored in full unless the app sets `"lazy_data": true` in
+`metadata.json`. Such an app gets placeholders for large files and asks for one by answering a `GET` with the
+header `X-Rconsole-Hydrate: app-data:<path inside data/, URL-quoted>`. Uninstalling an app deletes its stored
+data; `--keep-data` keeps it.

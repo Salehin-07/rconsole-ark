@@ -1690,6 +1690,8 @@ def _guest_resolver(sid, vm, guest_cwd):
         g = posixpath.normpath(posixpath.join(guest_cwd or "/", w))
         top = g.strip("/").split("/", 1)[0]
         import gitstore
+        if g.startswith(VM_APPS + "/"):
+            return rootfs.parent / APPS_DIRNAME / g[len(VM_APPS) + 1:]
         if top not in gitstore.VM_PREFIXES:
             return None
         return rootfs / g.lstrip("/")

@@ -3,6 +3,14 @@
 All notable changes. The format follows [Keep a Changelog](https://keepachangelog.com/); versions follow
 [Semantic Versioning](https://semver.org/).
 
+## 1.10.2 — 2026-12-27
+
+### Fixed
+- Repo storage now covers each app's `data/` folder, on the host and in VMs. Large app files are no longer limited by the 20 MB per-file and 40 MB total snapshot limits.
+
+### Added
+- `"lazy_data": true` in `metadata.json`: large data files may be left as placeholders and fetched on first use. Without it, app data is always restored in full.
+
 ## 1.10.1 — 2026-12-27
 
 ### Added
