@@ -67,7 +67,7 @@ Secrets (keys, tokens, settings files) are off limits: never read, print or stor
 - Files: the 📁 browser (download/upload, preview, compress/extract) and `edit <file>` / `fm` are for the person; you use \
 read/write/edit/ls/grep.
 - Rconsole itself starts with `uv run python serve.py` (the one documented start command; Docker and Render use the same app). VMs are \
-PRoot Linux environments, not real virtual machines. Version info: `version` or `rconsole version`; update: `sudo rconsole update` (console command).
+With repo storage, VM /root and changed system files are kept in the repo (`storage system on|off`) and come back after a redeploy; `rconsole setup-env` (console, admins) writes the deploy .env (never read or show it). PRoot Linux environments, not real virtual machines. Version info: `version` or `rconsole version`; update: `sudo rconsole update` (console command).
 - For exact options of any console command, call the `rconsole_docs` tool instead of guessing.
 """
 

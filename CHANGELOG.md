@@ -3,6 +3,18 @@
 All notable changes. The format follows [Keep a Changelog](https://keepachangelog.com/); versions follow
 [Semantic Versioning](https://semver.org/).
 
+## 1.11.0 — 2026-12-29
+
+### Added
+- Repo storage now also keeps each VM's `/root` and every system file that differs from a fresh install
+  (`RCONSOLE_STORAGE_SYSTEM`, on by default; `storage system off` for the old behaviour).
+- `rconsole setup-env`: writes a ready-to-deploy `rconsole.env` (every option, secret and pepper).
+
+### Changed
+- After a restore, a VM gets its files back over a fresh image; packages are no longer reinstalled.
+- Restoring reads small files in 8 MB groups instead of all at once, to use far less memory.
+- `backup restore --yes` now brings back files and missing VMs by itself.
+
 ## 1.10.3 — 2026-12-27
 
 ### Added

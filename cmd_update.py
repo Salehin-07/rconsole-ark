@@ -22,6 +22,7 @@ from version import __version__
 
 HELP = """rconsole — version and updates
 
+  rconsole setup-env           save a ready-to-deploy rconsole.env (admins; --print shows it instead)
   rconsole version             show the running version and where it came from
   rconsole update --check      is a newer release available?
   rconsole update              update to the latest release (asks first; admins only)
@@ -141,6 +142,26 @@ def _update_flow(ctx, flags):
                       "(this page shows the progress and reloads itself).", "updating": True}
 
 
+def _setup_env(ctx, args):
+    if not ctx["is_admin"]:
+        return "rconsole setup-env: only administrators can do that."
+    if [a for a in args if a != "--print"]:
+        return "usage: rconsole setup-env [--print]"
+    import envfile
+    report = envfile.save_data_now()
+    warn = ["WARNING: " + w for w in envfile.warnings()]
+    if "--print" in args:
+        return envfile.render()
+    if config.ALLOW_USER_HOST:                  # other accounts could read a file in the host's home
+        return ("rconsole setup-env: not written, because RCONSOLE_ALLOW_USER_HOST lets other accounts read "
+                "host files. Use: rconsole setup-env --print")
+    path = envfile.write()
+    return "\n".join(report + warn + [
+        f"saved: {path}",
+        "Download it from the file manager, keep it somewhere safe, then delete it here.",
+        "It holds your token, passphrase and secrets. Add it to a new deploy to get this instance back."])
+
+
 @commands.command("rconsole")
 def cmd_rconsole(ctx, args):
     sub = args[0].lower() if args else "help"
@@ -148,6 +169,8 @@ def cmd_rconsole(ctx, args):
         return HELP.format(repo=config.UPDATE_REPO)
     if sub in ("version", "-v", "--version"):
         return _version_text()
+    if sub == "setup-env":
+        return _setup_env(ctx, args[1:])
     if sub == "update":
         flags = set()
         for a in args[1:]:

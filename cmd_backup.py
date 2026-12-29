@@ -84,6 +84,11 @@ def cmd_backup(ctx, args):
             return ("This replaces local users, settings, workspace and VM home folders with the latest "
                     "backup.\nRe-run with --yes to confirm:  sudo backup restore --yes")
         ok, msg = backup.restore(force=True)
+        if ok:                          # files and missing VMs come back by themselves
+            import gitstore
+            import sandbox
+            gitstore.restore_now()
+            sandbox.restore_vms_background()
         return ("✓ " if ok else "✗ ") + msg + (
             "\nRestart (`sudo reboot`) to apply restored users and settings." if ok else "")
     return "usage: backup [status | now | restore --yes | help]"

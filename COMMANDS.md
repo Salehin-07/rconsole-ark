@@ -125,7 +125,7 @@ history
 Prints your username.
 
 ### `version`
-Prints the rconsole version, e.g. `rconsole 1.10.3` (also in the first line of `help` and at `/healthz`).
+Prints the rconsole version, e.g. `rconsole 1.11.0` (also in the first line of `help` and at `/healthz`).
 `rconsole version` prints more (where it is installed, the last update).
 
 ### `cd`
@@ -596,14 +596,9 @@ sudo storage gc            # remove pieces no file uses (left by stopped uploads
 sudo storage mode github   # or: host, s3, webdav, cloud, folder
 sudo storage test s3       # check a storage service (s3, webdav, cloud, folder)
 sudo storage encrypt on    # or: off  [--rewrite converts the files already stored]
+sudo storage system on     # or: off  (VM /root and system files in the repo; default on)
 ```
-Stored: the workspace (the host shell's home) and each system's `/home`, `/srv` and `/data`. `/root`, `/etc`, `/proc`,
-`/app` and the other system folders always stay on the host. A big file that is not on the disk shows as a small
-placeholder; the file manager (open, edit, download, preview, compress) and any command that names the file fetch
-it back by themselves. A program that opens a file you did not name on the command line sees the placeholder
-text: run `storage get` first, or `storage pin` the file. If the repo is not set up, nothing changes: files stay on
-the host. A file is published only once all its pieces are in the repo and verified, so an upload that stops
-halfway never replaces the previous file.
+Stored: the workspace (the host shell's home), each system's `/home`, `/srv`, `/data` and `/root`, and every system file that differs from a fresh install (`storage system off` keeps `/root` and system files on this disk). `/proc`, `/dev`, `/tmp`, logs and download caches are never stored.
 
 ### `backup`
 🔒 Encrypted snapshots of everything that matters, pushed to a **private git repo** (or a folder), restored
@@ -642,6 +637,7 @@ Version information and the **self-update**. Checking is open to everyone; insta
 `sudo` prefix needed).
 ```text
 rconsole                      # short help
+rconsole setup-env            # admins: save rconsole.env to redeploy this instance (--print to show it)
 rconsole version              # running version, install directory, last update, rollback available?
 rconsole update --check       # is a newer release published? shows what is new, changes nothing
 rconsole update               # check, show what is new, ask, then update to the latest release

@@ -82,7 +82,7 @@ def digest():
 
 
 def _skip_name(name):
-    return name.startswith(TMP_PREFIX) or name in EXCLUDE_DIRS or name.endswith((".rconsole-part", ".part"))
+    return name.startswith(TMP_PREFIX) or name in EXCLUDE_DIRS or name == "rconsole.env" or name.endswith((".rconsole-part", ".part"))
 
 
 def _roots():

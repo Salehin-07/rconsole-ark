@@ -180,7 +180,7 @@ def iter_files():
     for sub in ("state", "workspace"):
         if sub == "workspace" and gitstore.active():
             continue
-        yield from _walk(d / sub, sub)
+        yield from ((a, p) for a, p in _walk(d / sub, sub) if a != "workspace/rconsole.env")
     # `rconsole update` keeps the release it installed here (a few hundred KB) so that a restore on a
     # disk-less instance re-applies it (see updater.after_restore). Scratch and rollback copies stay out.
     if (d / "update" / "state.json").is_file():
@@ -208,7 +208,10 @@ def iter_files():
             for meta in ("distro.json", "setup.json", "deps.json"):
                 if (v / meta).is_file():
                     yield f"{base}/{meta}", v / meta
-            yield from _walk(v / "home", f"{base}/home")
+            for arc, p in _walk(v / "home", f"{base}/home"):
+                # /root is saved in the repo when system files are stored there
+                if not gitstore.holds(f"{base}/root/{arc[len(base) + 6:]}", p):
+                    yield arc, p
             for a in sorted((v / "apps").glob("*")):
                 for sub in ("code", "data"):
                     if not (a.is_symlink() or (a / sub).is_symlink()):     # the VM must not point us elsewhere

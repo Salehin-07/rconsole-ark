@@ -9,7 +9,8 @@ in the dashboard (**Storage**) or with `RCONSOLE_STORAGE`.
 | Stored in the repo | Stays on the host |
 |---|---|
 | the **workspace** (the host shell's home, `/home/rconsole`) | `/root`, `/etc`, `/proc`, `/app`, `/usr`, `/var` and the other system folders |
-| each Linux system's `/home`, `/srv` and `/data` | `node_modules`, virtualenvs, `__pycache__` and other caches (they are rebuilt) |
+| each Linux system's `/home`, `/srv`, `/data`, `/root` | `__pycache__`, `.cache`, `.npm` caches |
+| every system file that differs from a fresh install (with `node_modules` and virtualenvs) | logs, package download caches, `/proc`, `/dev`, `/tmp` |
 | each app's `data/` folder, on the host and in VMs ([App data](#app-data)) | app code and packages (they are in [backups](backup.md)) |
 
 ## How it works
@@ -73,3 +74,28 @@ header `X-Rconsole-Hydrate: app-data:<path inside data/, URL-quoted>`. Uninstall
 data; `--keep-data` keeps it.
 
 Apps built with `rconsole-apps` 1.0.3 send that header themselves when `File` meets a placeholder.
+
+## System files (`RCONSOLE_STORAGE_SYSTEM`, on by default)
+
+When a system is installed, Rconsole lists every file of the fresh image. Afterwards only what is new, changed or
+deleted goes to the repo. A restore downloads the image again and lays those differences on top, so no package
+manager runs. `/root` and system files are never turned into placeholders, and systems are scanned every two minutes
+(at once with `storage sync` and at shutdown).
+
+Good to know:
+
+- The first upload after installing large packages takes a while. Run `storage sync` before redeploying.
+- A snapshot taken while a package manager is running can be half finished; let installs end first.
+- A rolling distribution (Arch, Kali) may publish a newer image in between. Your changed files still win; run a
+  system upgrade if a program complains about library versions.
+
+Turn it off with `storage system off` (or the dashboard). `/root` then goes into the periodic backup again and
+packages are reinstalled after a restore, as before 1.11.
+
+## Redeploy with `rconsole setup-env`
+
+`rconsole setup-env` (admins) saves your files and snapshot, then writes `rconsole.env` in the host home with every
+option, the session secret and the password pepper. Download it, keep it private and delete it from the server.
+On the new deploy, add it as the environment (Render: **Environment > Add from .env**; Docker:
+`--env-file rconsole.env`; local: `uv run --env-file rconsole.env serve.py`). Files come back from your repository,
+so the file alone is useless without the repo, and it must be re-made if you change the token.

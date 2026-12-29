@@ -52,7 +52,7 @@ After a restore on a blank instance, in this order:
 1. **Secrets and users** come back first, so sessions and passwords stay valid.
 2. Each Linux system is **downloaded again** and set up, and its `vm setup` profiles are re-applied
    (`RCONSOLE_RESTORE_SETUP=0` skips this).
-3. The packages recorded in its dependency list are **reinstalled** (`RCONSOLE_RESTORE_DEPS=0` skips this): manually
+3. If system files are in [repo storage](repo-storage.md), they are laid over the new system and nothing is reinstalled. Otherwise the packages recorded in its dependency list are **reinstalled** (`RCONSOLE_RESTORE_DEPS=0` skips this): manually
    installed system packages, `pip` packages of the system Python, global `npm` packages, each Python virtualenv under
    `/root` (recreated, with its packages), and each Node project that had a `node_modules` (`npm ci`, `yarn` or
    `pnpm install` according to its lockfile). Failures are per item, logged, and shown by `vm deps`.

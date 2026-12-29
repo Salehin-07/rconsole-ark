@@ -399,7 +399,11 @@ Set `RCONSOLE_DATA_DIR` to put it on a persistent disk.
 **`.python-version`** — Pinned Python (3.15; the floor is 3.14).
 
 
-**`gitstore.py`** — Repo storage. Keeps the workspace and each system's `/home`, `/srv`, `/data` in the backup repo
+**`vmlayer.py`** — The install-time listing of a VM's system, so only differences are stored.
+
+**`envfile.py`** — `rconsole setup-env`: the deploy `.env`.
+
+**`gitstore.py`** — Repo storage. Keeps the workspace and each system's `/home`, `/srv`, `/data`, `/root` and changed system files in the backup repo
 (branch `rconsole-storage`): files are cut into pieces of at most `RCONSOLE_STORAGE_CHUNK_MB`, stored by content
 hash (AES-256-GCM framed when encrypting), described by a gzip'd (and encrypted) `manifest`, pushed with plain `git`
 as ONE replacing commit. `_scan` finds changes, `sync_once` uploads in batches, `hydrate` joins pieces back,

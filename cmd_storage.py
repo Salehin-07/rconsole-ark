@@ -11,9 +11,10 @@
     storage mode <where>        host, github, s3, webdav, cloud or folder             (admin)
     storage test <service>      check an s3, webdav, cloud or folder connection        (admin)
     storage encrypt on|off      encrypt files in the repo (new files; see --rewrite)  (admin)
+    storage system on|off       keep VM /root and system files in the repo too (default on) (admin)
 
-Only your workspace and each system's /home, /srv and /data are kept in the repo; /root, /etc, /proc, /app
-and the other system folders always stay on the host. A big file that is not on this disk shows up in its
+Your workspace, each system's /home, /srv, /data and /root, and every system file that differs from a fresh
+install are kept in the repo (`storage system off` leaves /root and system files on the host). A big file that is not on this disk shows up in its
 folder as a small placeholder; opening it in the file manager, or naming it in a command, fetches it back
 automatically. The dashboard (admins) has a page with every option.
 """
@@ -86,7 +87,7 @@ def cmd_storage(ctx, args):
         except (gitstore.StoreError, sandbox.SandboxError, OSError) as e:
             out.append(f"storage: {e}")
         return "\n".join(out)
-    if sub in ("sync", "mode", "encrypt", "gc", "test"):
+    if sub in ("sync", "mode", "encrypt", "gc", "test", "system"):
         if not admin:
             return f"storage {sub}: only admins can do that."
         import settings
@@ -104,6 +105,16 @@ def cmd_storage(ctx, args):
                 return f"storage gc: {e}"
             return (f"cleanup: {removed} unused piece(s) removed" +
                     (f", {waiting} more will go after the waiting period (use --now to skip it)" if waiting else ""))
+        if sub == "system":
+            if not rest or rest[0] not in ("on", "off"):
+                return "usage: storage system on|off"
+            ok, msg, _ = settings.set_values({"RCONSOLE_STORAGE_SYSTEM": "1" if rest[0] == "on" else "0"},
+                                             ctx["username"])
+            if not ok:
+                return msg
+            gitstore.kick()
+            return ("VM /root and system files are now kept in the repo." if rest[0] == "on" else
+                    "VM /root and system files now stay on this server (a restore reinstalls packages instead).")
         if sub == "test":
             kind = rest[0] if rest else config.STORAGE
             if kind not in config.REMOTE_PROVIDERS:
@@ -123,4 +134,4 @@ def cmd_storage(ctx, args):
             ok2, m2 = gitstore.reencode()
             return f"encryption {rest[0]}: {m2}"
         return msg if not ok else f"encryption {rest[0]} for new files (add --rewrite to convert the stored ones)"
-    return "usage: storage [status | get <path> | pin <path> | unpin <path> | sync | gc [--now] | mode host|github|s3|webdav|cloud|folder | test <service> | encrypt on|off]"
+    return "usage: storage [status | get <path> | pin <path> | unpin <path> | sync | gc [--now] | mode host|github|s3|webdav|cloud|folder | test <service> | encrypt on|off | system on|off]"

@@ -63,6 +63,7 @@ import guestshims
 import pidns
 import procview
 import state
+import vmlayer
 
 HOST = "host"
 VM = "vm"
@@ -1214,12 +1215,14 @@ def _install_one(sid, distro, release, vm=None):
         (base / DISTRO_FILE).write_text(json.dumps({
             "id": distro.id, "release": release, "family": distro.family,
             "label": label, "installed_at": int(time.time())}))
-        (base / READY_MARKER).write_text(str(int(time.time())))
-        try:                                    # repo storage: the system's /home etc. come back from the repo
+        vmlayer.record(base, final)             # what "as installed" looks like (only differences are stored)
+        try:                                    # repo storage: your files are laid over the fresh system
             import gitstore
-            gitstore.materialize_vm(sid, vm)
+            gitstore.materialize_vm(sid, vm)    # before READY, so the image's files are never uploaded first
+            sync_guest_tools(sid, vm)
         except Exception:
             pass
+        (base / READY_MARKER).write_text(str(int(time.time())))
         _set_install(sid, vm, "ready", "")
         _clear_install(sid, vm)
     except Exception as e:  # surfaced through `vm status`
@@ -1318,6 +1321,11 @@ def reset(sid, vm=None, keep_home=True):
     procview.forget(base)
     (base / READY_MARKER).unlink(missing_ok=True)
     (base / DISTRO_FILE).unlink(missing_ok=True)
+    vmlayer.forget(base)
+    import gitstore
+    # a wiped system must not come back from the repo (with /root kept unless the whole VM is removed)
+    if gitstore.wanted():
+        gitstore.forget(f"vm/{sid}/{vm}/sys" if keep_home else f"vm/{sid}/{vm}")
     shutil.rmtree(rootfs_path(sid, vm), ignore_errors=True)
     shutil.rmtree(base / (ROOTFS_DIRNAME + ".new"), ignore_errors=True)
     if not keep_home:
@@ -1331,6 +1339,14 @@ def reset(sid, vm=None, keep_home=True):
 
 
 # ------------------------------------------------- rebuilding VMs after a restore
+def build_baseline(sid, vm):
+    """For a system installed before baselines existed: list its distro image (downloaded if needed)."""
+    meta = json.loads((vm_dir(sid, vm) / DISTRO_FILE).read_text())
+    distro = distros.CATALOG[meta.get("id")]
+    tarball, _label = _fetch_rootfs(distro, meta.get("release") or distro.default_release)
+    vmlayer.from_tarball(vm_dir(sid, vm), tarball, _extract_filter)
+
+
 def record_setup(sid, vm, profile):
     """Remember a `vm setup` profile so it can be re-applied after a restore."""
     path = vm_dir(sid, vm) / "setup.json"
@@ -1428,6 +1444,10 @@ def restore_vms(log=print):
             ok, msg = _rebuild_one(user, vm, release, choice)
             if not ok:
                 log(f"[rconsole] could not rebuild {user}/{vm}: {msg}")
+                continue
+            import gitstore
+            if gitstore.has_system(user, vm):
+                log(f"[rconsole] {user}/{vm}: system files came back from the repo, nothing to reinstall")
                 continue
             if config.RESTORE_SETUP:
                 for profile in recorded_setups(user, vm):

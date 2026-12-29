@@ -42,7 +42,7 @@ Environment variables
                                browser (default 2048): a guard against zip bombs.
 ``RCONSOLE_STORAGE``           ``host`` or ``github``: keep user files in the backup repo. Default: ``github``
                                when the repo (URL, token, passphrase) is already set up, else ``host``.
-``RCONSOLE_STORAGE_*``         ``ENCRYPT``, ``BRANCH``, ``CHUNK_MB``, ``CACHE_MB``, ``STUB_MB``,
+``RCONSOLE_STORAGE_*``         ``SYSTEM``, ``ENCRYPT``, ``BRANCH``, ``CHUNK_MB``, ``CACHE_MB``, ``STUB_MB``,
                                ``INTERVAL`` - see gitstore.py and the docs.
 ``RCONSOLE_SUPERVISOR``        Run the service supervisor (default on).
 ``RCONSOLE_DEFAULT_SYSTEM``    System ``vm install`` uses by default (default ``debian``).
@@ -199,6 +199,7 @@ VM_PIDNS = (os.environ.get("RCONSOLE_VM_PIDNS") or "auto").strip().lower()   # a
 # pieces under GitHub's 100 MB limit, and the host disk only caches them. It needs the backup repo (a GitHub
 # URL and token) and, when encrypting, the passphrase; without them everything stays on the host as before.
 STORAGE_ENCRYPT = env_bool("RCONSOLE_STORAGE_ENCRYPT", True)
+STORAGE_SYSTEM = env_bool("RCONSOLE_STORAGE_SYSTEM", True)   # also keep VMs' /root and changed system files
 
 
 # --- other storage services (see objstore.py): usable for files and for backups ------

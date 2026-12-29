@@ -197,6 +197,9 @@ SETTINGS = [
                  "folder use the settings under Other storage services."),
     _B("RCONSOLE_STORAGE_ENCRYPT", "storage", "Encrypt files in the repo", "STORAGE_ENCRYPT", True,
        help="Needs the passphrase. Off stores file names and contents as plain text in the repo."),
+    _B("RCONSOLE_STORAGE_SYSTEM", "storage", "Keep VM /root and system files in the repo", "STORAGE_SYSTEM", True,
+       help="Only what differs from a fresh system is stored, so a restore needs no package reinstall. "
+            "Off keeps them on this server."),
     _S("RCONSOLE_STORAGE_BRANCH", "storage", "Storage branch", "STORAGE_BRANCH", "rconsole-storage"),
     _I("RCONSOLE_STORAGE_CHUNK_MB", "storage", "Split files into pieces of (MB)", "STORAGE_CHUNK_MB", 48, 1, 95,
        help="GitHub refuses files over 100 MB, so bigger files are split."),

@@ -50,6 +50,7 @@ import config
 import distros
 import jobs
 import sandbox
+import vmlayer
 import services
 import termsess
 
@@ -663,6 +664,7 @@ def _stamp_distro(base, n, plan=None):
         return
     data["updated_at"] = int(time.time())
     if plan and plan.get("hops"):                    # the release itself changed
+        vmlayer.forget(base)                         # compare with the new release's image from now on
         data["previous_release"] = data.get("release")
         if data.get("release") != "latest":
             data["release"] = plan["hops"][-1]

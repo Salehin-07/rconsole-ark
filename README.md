@@ -11,7 +11,7 @@
 > 🧾 **What's new** → [CHANGELOG.md](CHANGELOG.md) ·
 > ⬇️ **Self-host from a release** → [Releases](../../releases)
 
-**Version 1.10.3** · MIT licensed · made by Md Abu Salehin
+**Version 1.11.0** · MIT licensed · made by Md Abu Salehin
 
 **Free to host. Linux environments (PRoot) with a terminal, a file manager and a code editor, in any browser, phone included.**
 
@@ -36,6 +36,7 @@ bot, a scraper, a queue worker or a website. Why it exists and the long feature 
 - **AI agents over MCP**: let the Claude app and claude.ai (sign-in, no token), Claude Code, Codex, OpenCode or any MCP client run commands and edit files here with tokens you control: least privilege, approvals from the dashboard, full audit. → [docs/mcp.md](docs/mcp.md)
 - **Free-tier helpers**: a keep-alive ping, encrypted backups to a private git repo with automatic restore, files kept in your GitHub repo, `sudo reboot`. → [docs/backup.md](docs/backup.md), [docs/repo-storage.md](docs/repo-storage.md), and S3, WebDAV, Google Drive and more: [docs/storage-services.md](docs/storage-services.md)
 - **An AI agent** (`sudo agent`) that works inside the console: it knows Rconsole, your host or VM and your folders, and learns new tasks from skills. → [docs/ai-agent.md](docs/ai-agent.md)
+- **Survives redeploys**: VM files, `/root` and installed packages live in your repo; `rconsole setup-env` gives you the `.env` to deploy it all again. → [docs/repo-storage.md](docs/repo-storage.md)
 - **`rconsole update`**: checksum-verified self-update with automatic rollback. → [docs/upgrading.md](docs/upgrading.md)
 
 Be honest about the limits: free instances have about 512 MB RAM, restart when the provider decides, lose their disk unless

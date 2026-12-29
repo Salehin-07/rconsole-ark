@@ -3,9 +3,10 @@
 Free hosts give you a small, throw-away disk. With ``RCONSOLE_STORAGE=github`` (or the dashboard switch) the
 files you create live in the backup repository and the disk only *caches* them:
 
-* what is stored: the **workspace** (the host shell's home) and each VM's ``/home``, ``/srv`` and ``/data``.
-  System folders (``/root``, ``/etc``, ``/proc``, ``/app``, ``/usr`` ...) never leave the host: they take
-  almost no room. ``node_modules``, virtualenvs and caches stay on the host as well (they are rebuilt).
+* what is stored: the **workspace** (the host shell's home), each VM's ``/home``, ``/srv`` and ``/data``, and
+  (``RCONSOLE_STORAGE_SYSTEM``, on by default) its ``/root`` and every **system file that differs** from the
+  freshly installed distro (see vmlayer.py). Caches and logs stay on the host. With the option off, ``/root``
+  and system files stay on the host and ``node_modules``/virtualenvs are rebuilt instead of stored.
 * how: every file is cut into pieces of at most ``RCONSOLE_STORAGE_CHUNK_MB`` (default 48, hard maximum 95:
   GitHub refuses files over 100 MB), each piece is stored once under its content hash (so identical data is
   stored once, and appending to a log re-sends only the last piece), and a **manifest** maps each path to its
@@ -31,6 +32,7 @@ import contextlib
 import gzip
 import hashlib
 import hmac
+import io
 import json
 import os
 import re
@@ -47,6 +49,7 @@ from pathlib import Path
 
 import config
 import objstore
+import vmlayer
 
 STUB_MAGIC = b"#RCONSOLE-REMOTE-FILE v1\n"
 ENC_MAGIC = b"RCE1"
@@ -62,6 +65,15 @@ VM_PREFIXES = ("home", "srv", "data")    # folders of a VM's root filesystem tha
 SKIP_DIRS = {"node_modules", "__pycache__", ".venv", "venv", ".cache", ".npm", ".rustup", ".gradle", ".m2",
              "site-packages"}
 SKIP_SUFFIX = (".rcpart", ".rcstub")
+VM_SKIP_DIRS = {"__pycache__", ".cache", ".npm"}   # with system files stored, VMs keep their installed packages
+ALWAYS_LOCAL = re.compile(r"^vm/[^/]+/[^/]+/(root|sys)(/|$)")   # programs run from these: never placeholders
+NEVER_STORED = {"host/rconsole.env"}     # `rconsole setup-env` output: it holds every secret
+SYS_EVERY = 120                          # a system is thousands of files: look at them less often
+RESTORE_BATCH = 8 * 1024 * 1024          # small files are read from the repo in groups of this size (low RAM)
+PENDING = ".restore-pending"             # in a VM's folder: its files could not be brought back yet
+_sys_at = 0.0
+_opening = set()                         # (user, vm) being restored before it is marked ready
+_no_baseline = {}                        # (user, vm) -> when building a baseline last failed
 GC_GRACE = 6 * 3600                      # a piece must stay unreferenced this long before cleanup removes it
 GC_EVERY = 6 * 3600                      # how often the background sync runs the cleanup
 _gc_at = time.time()
@@ -83,7 +95,7 @@ _blocked = ""                            # why syncing is paused (e.g. the repo 
 _S = {"state": "idle", "message": "", "done": 0, "total": 0, "last_ok": None, "last_error": "", "last_time": None,
       "pushes": 0, "uploaded": 0, "hydrated": 0, "evicted": 0, "remote_changed": False, "gc_removed": 0,
       "gc_last": None}
-STATE = {"head": None, "man": {}, "store": {}, "local": {}, "blobs": [], "pins": [], "synced_roots": [], "orphans": {}}
+STATE = {"head": None, "man": {}, "store": {}, "local": {}, "blobs": [], "pins": [], "synced_roots": [], "orphans": {}, "unrestored": []}
 STUBS = {}                               # key -> real size, for placeholders on this disk
 _last_up = {}
 
@@ -299,7 +311,8 @@ def _git(args, cwd=None, timeout=GIT_TIMEOUT, input=None, stdout=subprocess.PIPE
         auth = base64.b64encode(f"{config.BACKUP_USER}:{config.BACKUP_TOKEN}".encode()).decode()
         cmd += ["-c", f"http.extraheader=Authorization: Basic {auth}"]
     cmd += ["-c", "core.compression=0", "-c", "pack.compression=0", "-c", "gc.auto=0",
-            "-c", "protocol.version=2", "-c", "advice.detachedHead=false"]
+            "-c", "protocol.version=2", "-c", "pack.threads=1", "-c", "pack.windowMemory=16m",
+            "-c", "core.packedGitWindowSize=8m", "-c", "core.packedGitLimit=64m", "-c", "advice.detachedHead=false"]
     cmd += args
     try:
         return subprocess.run(cmd, cwd=cwd, env=_git_env(), input=input, stdout=stdout, stderr=subprocess.PIPE,
@@ -608,7 +621,7 @@ def _load_state():
     except (OSError, ValueError):
         raw = {}
     with _lock:
-        for k in ("head", "man", "store", "local", "blobs", "pins", "synced_roots", "orphans", "provider", "forget"):
+        for k in ("head", "man", "store", "local", "blobs", "pins", "synced_roots", "orphans", "provider", "forget", "unrestored"):
             if k in raw:
                 STATE[k] = raw[k]
         STUBS.clear()
@@ -660,8 +673,25 @@ def _app_roots():
     return [(p, d) for p, d in sorted(found) if APP_DATA.match(p) and _app_root(p) == d and d.is_dir()]
 
 
+def system_on():
+    """Are VMs' ``/root`` and system files kept in the repo?"""
+    return bool(config.STORAGE_SYSTEM) and wanted()
+
+
+def has_system(user, vm):
+    """Did the system files of this VM come back from the repo (so nothing needs reinstalling)?"""
+    prefix = f"vm/{user}/{vm}/sys"
+    if not (system_on() and active()) or (config.VM_DIR / user / vm / PENDING).exists():
+        return False
+    with _lock:
+        return prefix in STATE["man"] and not any(_under(k, prefix) for k in STATE.get("unrestored", ()))
+
+
 def _eager(key):
-    """App data that must always be really on disk: apps cannot read placeholders unless they say so."""
+    """Files that must always be really on disk: a VM's ``/root`` and system files, and the data of apps
+    (they cannot read placeholders unless they say so)."""
+    if ALWAYS_LOCAL.match(key):
+        return True
     m = APP_DATA.match(key)
     if not m:
         return False
@@ -685,7 +715,7 @@ def _forgotten(key):
 
 def holds(key, path):
     """Is ``path``, as it is now, safely stored in the repo? Then a snapshot can leave it out."""
-    if not active() or _blocked:
+    if not active() or _blocked or (ALWAYS_LOCAL.match(key) and not system_on()):
         return False
     with _lock:
         rec = STATE["local"].get(key)
@@ -699,7 +729,8 @@ def holds(key, path):
 
 
 def roots():
-    """``[(key_prefix, host_dir)]`` for everything that is stored in the repo and exists on this disk."""
+    """``[(key_prefix, host_dir)]`` for everything that is stored in the repo and exists on this disk.
+    A VM's system root (``.../sys``) comes after its folders, so their keys win."""
     out = []
     ws = config.WORKSPACE_DIR
     out.append(("host", ws))
@@ -715,10 +746,17 @@ def roots():
             continue
         for v in sorted(systems):
             rootfs = v / "rootfs"
-            if not (v / ".ready").exists() or not rootfs.is_dir():
+            opening = (u.name, v.name) in _opening
+            if not rootfs.is_dir() or not (opening or (v / ".ready").exists()):
                 continue
+            if not opening and (v / PENDING).exists():
+                continue
+            base = f"vm/{u.name}/{v.name}"
             for pre in VM_PREFIXES:
-                out.append((f"vm/{u.name}/{v.name}/{pre}", rootfs / pre))
+                out.append((f"{base}/{pre}", rootfs / pre))
+            if system_on():
+                out.append((f"{base}/root", v / "home"))
+                out.append((f"{base}/sys", rootfs))
     return out + _app_roots()
 
 
@@ -973,28 +1011,57 @@ def _is_hot(st):
     return time.time() - st.st_mtime < HOT_SECONDS
 
 
-def _scan():
+def _baseline(prefix):
+    """The install-time listing of a VM's system (built from its image for systems older than this feature)."""
+    _, user, vm, _ = prefix.split("/")
+    base = config.VM_DIR / user / vm
+    data = vmlayer.load(base)
+    if data is None and time.time() - _no_baseline.get((user, vm), 0) > 3600:
+        try:
+            import sandbox
+            sandbox.build_baseline(user, vm)
+            data = vmlayer.load(base)
+        except Exception as e:
+            _set(last_error=_scrub(f"system files of {vm} are not stored yet: {e}"))
+        if data is None:
+            _no_baseline[(user, vm)] = time.time()
+    return data
+
+
+def _scan(system=True):
     """Walk every stored folder. Returns ``(puts, dels, seen_roots, hot)``.
 
     puts: list of ``(key, kind, path, extra)`` - kind in ``f``/``d``/``l``/``stubcopy``."""
     puts, hot = [], False
     seen_keys = set()
     seen_roots = []
+    markers = []
     with _lock:
         local = dict(STATE["local"])
         man = STATE["man"]
+        unrestored = set(STATE.get("unrestored", ()))
     now = time.time()
     for prefix, hd in roots():
         hd = Path(hd)
         if not hd.is_dir():
             continue
+        baseline = None
+        if prefix.endswith("/sys") and prefix.startswith("vm/"):
+            if not system:
+                continue
+            baseline = _baseline(prefix)
+            if baseline is None:
+                continue
         seen_roots.append(prefix)
         stack = [(hd, prefix)]
+        met, folders = set(), {""}             # system layer only: what exists, to find what was deleted
+        skip_dirs = VM_SKIP_DIRS if prefix.startswith("vm/") and system_on() else SKIP_DIRS
         while stack:
             d, dkey = stack.pop()
             try:
                 it = list(os.scandir(d))
             except OSError:
+                folders.discard(dkey[len(prefix) + 1:])      # unreadable is not the same as deleted
                 continue
             for e in it:
                 name = e.name
@@ -1006,6 +1073,24 @@ def _scan():
                 except OSError:
                     continue
                 mode = st.st_mode
+                if key in NEVER_STORED:
+                    continue
+                if key in unrestored:                        # not back yet: what is here must not replace it
+                    seen_keys.add(key)
+                    met.add(key[len(prefix) + 1:])
+                    continue
+                if baseline is not None:
+                    rel = key[len(prefix) + 1:]
+                    is_dir = _stat.S_ISDIR(mode)
+                    if vmlayer.skipped(rel, is_dir):
+                        continue
+                    met.add(rel)
+                    if is_dir:
+                        folders.add(rel)
+                    if baseline.get(rel) == vmlayer.signature(st, e.path):
+                        if is_dir:
+                            stack.append((Path(e.path), key))
+                        continue                             # as installed: nothing to store
                 if _stat.S_ISLNK(mode):
                     seen_keys.add(key)
                     try:
@@ -1016,7 +1101,7 @@ def _scan():
                     if not (cur and cur.get("t") == "l" and cur.get("to") == target):
                         puts.append((key, "l", e.path, {"to": target}))
                 elif _stat.S_ISDIR(mode):
-                    if name in SKIP_DIRS:
+                    if name in skip_dirs:
                         continue
                     seen_keys.add(key)
                     cur = man.get(key)
@@ -1052,6 +1137,19 @@ def _scan():
                     if cd > now:
                         continue
                     puts.append((key, "f", e.path, {}))
+        if baseline is not None:
+            for rel in baseline:
+                if rel in met or vmlayer.skipped(rel, baseline[rel][0] == "d") or \
+                        rel.rpartition("/")[0] not in folders:
+                    continue
+                key = prefix + "/" + rel
+                seen_keys.add(key)
+                if (man.get(key) or {}).get("t") != "x":
+                    puts.append((key, "x", None, {}))
+            # written last: says "the whole system layer is in the repo"
+            seen_keys.add(prefix)
+            if prefix not in man:
+                markers.append((prefix, "d", str(hd), {"mode": 0o755}))
     if len(_hot_since) > 5000:
         for k in [k for k in _hot_since if k not in seen_keys]:
             _hot_since.pop(k, None)
@@ -1064,11 +1162,14 @@ def _scan():
             if prefix is None or prefix not in seen_roots:
                 continue
             dels.append(key)
-    return puts, dels, seen_roots, hot
+    if hot:
+        markers = []                          # something is still being written: not complete yet
+    return puts + markers, dels, seen_roots, hot
 
 
 def _cache_bytes():
-    return sum(e.get("s", 0) for e in STATE["local"].values() if e.get("t") == "f" and not e.get("stub"))
+    return sum(e.get("s", 0) for k, e in STATE["local"].items()
+               if e.get("t") == "f" and not e.get("stub") and not ALWAYS_LOCAL.match(k))
 
 
 # ----------------------------------------------------------------------------- the sync pass
@@ -1103,7 +1204,11 @@ def sync_once(reason="scheduled", force=False):
             return False, _S["last_error"]
         _set(state="scanning", message="looking for changes")
         forgetting = set(STATE.get("forget", []))
-        puts, dels, seen_roots, hot = _scan()
+        global _sys_at
+        system = force or reason in ("command", "shutdown") or time.time() - _sys_at >= SYS_EVERY
+        puts, dels, seen_roots, hot = _scan(system)
+        if system:
+            _sys_at = time.time()
         if not puts and not dels and not force:
             _done_forgetting(forgetting)
             _evict_if_needed()
@@ -1270,6 +1375,9 @@ def _apply(puts, dels, reason):
                 if kind == "d":
                     man[key] = {"t": "d", "mode": extra["mode"]}
                     pending_local[key] = {"t": "d"}
+                elif kind == "x":
+                    man[key] = {"t": "x"}
+                    pending_local[key] = {"t": "x"}
                 elif kind == "l":
                     man[key] = {"t": "l", "to": extra["to"]}
                     pending_local[key] = {"t": "l"}
@@ -1625,9 +1733,58 @@ def evict(key):
 
 
 # ----------------------------------------------------------------------------- restore (boot, new system, switch)
-def materialize(prefix_filter=None, log=print):
+def _remove(path):
+    if os.path.isdir(path) and not os.path.islink(path):
+        shutil.rmtree(path, ignore_errors=True)
+    else:
+        with contextlib.suppress(FileNotFoundError):
+            os.unlink(path)
+
+
+def _write_small(path, e, blobs):
+    """Join the already downloaded pieces of a small file into ``path``."""
+    whole = _hash_new()
+    enc = None
+    part = str(path) + ".rcpart"
+    with open(part, "wb") as out:
+        def sink(b):
+            whole.update(b)
+            out.write(b)
+        for cid, _n in e.get("c", []):
+            data = blobs.get(_blob_path(cid))
+            if data is None:
+                raise StoreError(f"piece of {os.path.basename(str(path))} is missing in the repo")
+            if e.get("e"):
+                if enc is None:
+                    enc, _mac = _keys()
+                _decode_frames(enc, cid.encode(), io.BytesIO(data), sink)
+            else:
+                sink(data)
+    if whole.hexdigest() != e.get("h"):
+        os.unlink(part)
+        raise StoreError(f"{os.path.basename(str(path))} is damaged in the repo (checksum mismatch)")
+
+
+def _batches(entries, stub_min):
+    """Split the manifest entries into groups whose small files add up to about RESTORE_BATCH bytes."""
+    group, size = [], 0
+    for key, e in entries:
+        group.append((key, e))
+        if e.get("t") == "f" and e.get("s", 0) < stub_min:
+            size += e.get("s", 0)
+        if size >= RESTORE_BATCH or len(group) >= 2000:
+            yield group
+            group, size = [], 0
+    if group:
+        yield group
+
+
+def materialize(prefix_filter=None, log=print, overwrite=False):
     """Recreate the stored folders on this disk from the repo: folders and links, small files with their data,
-    big files as placeholders. Existing files are never overwritten. Returns ``(restored, placeholders)``."""
+    big files as placeholders (a VM's ``/root`` and system files always with their data).
+
+    Existing files are kept, except with ``overwrite`` (a freshly installed VM): there, whatever this disk has
+    never synced is the image's copy and is replaced by yours. Returns ``(restored, placeholders)``."""
     with open_reader(limit_bytes=config.STORAGE_STUB_MB * 1024 * 1024) as rd:
         store, man = _load_remote(rd)
         if not rd.tip:
@@ -1636,97 +1793,100 @@ def materialize(prefix_filter=None, log=print):
         with _lock:
             STATE["store"] = store
             STATE["head"] = rd.tip
-            for k, v in STATE["man"].items():
-                pass
             STATE["man"] = dict(man)
             STATE["blobs"] = sorted({c[0] for e in man.values() for c in e.get("c", ())})
-        live = roots()
-        wanted_prefix = [p for p, _h in live if prefix_filter is None or p.startswith(prefix_filter)]
-        small = []
+            unrestored = set(STATE.get("unrestored", ()))
+        wanted_prefix = {p for p, _h in roots() if prefix_filter is None or p.startswith(prefix_filter)}
+        todo = []
         for key, e in sorted(man.items()):
+            if prefix_filter and not key.startswith(prefix_filter):
+                continue
             pre, _hd = _root_of(key)
             if pre is None or _forgotten(key):
                 continue
             if pre not in wanted_prefix:
-                # app data is restored before the app's folder exists
-                if not APP_DATA.match(pre) or (prefix_filter and not pre.startswith(prefix_filter)):
+                if not APP_DATA.match(pre):              # app data is restored before the app's folder exists
                     continue
-                wanted_prefix.append(pre)
-            small.append((key, e))
+                wanted_prefix.add(pre)
+            todo.append((key, e))
         restored = stubs = 0
-        small_paths = {}
-        for key, e in small:
-            if e.get("t") == "f" and e.get("s", 0) < stub_min:
-                for cid, _n in e.get("c", []):
-                    small_paths[_blob_path(cid)] = cid
-        blobs = rd.batch(list(small_paths)) if small_paths else {}
-        enc = mac = None
-        for key, e in small:
-            try:
-                path = _safe_target(key, create_dirs=True)
-                t = e.get("t")
-                if os.path.lexists(path):
-                    if key not in STATE["local"] and t != "d":
-                        pass
-                    continue
-                if t == "d":
-                    os.mkdir(path)
-                    with contextlib.suppress(OSError):
-                        os.chmod(path, e.get("mode", 0o755))
-                    _write_local(key, {"t": "d"})
-                elif t == "l":
-                    os.symlink(e.get("to", ""), path)
-                    _write_local(key, {"t": "l"})
-                elif t == "f":
-                    if e.get("s", 0) >= stub_min:
-                        with open(path, "wb") as f:
-                            f.write(_stub_text(key, e))
+        for group in _batches(todo, stub_min):
+            paths = {}
+            for key, e in group:
+                if e.get("t") == "f" and e.get("s", 0) < stub_min:
+                    for cid, _n in e.get("c", []):
+                        paths[_blob_path(cid)] = cid
+            blobs = rd.batch(list(paths)) if paths else {}
+            for key, e in group:
+                try:
+                    t = e.get("t")
+                    if key == _root_of(key)[0] and t == "d" and key.startswith("vm/"):
+                        _write_local(key, {"t": "d"})
+                        continue
+                    path = _safe_target(key, create_dirs=t != "x")
+                    if os.path.lexists(path):
+                        replace = overwrite and key.startswith("vm/") and \
+                            (key not in STATE["local"] or key in unrestored)
+                        if not replace:
+                            unrestored.discard(key)
+                            continue
+                    if t == "x":                        # deleted from the system you had
+                        _remove(path)
+                        _write_local(key, {"t": "x"})
+                    elif t == "d":
+                        if os.path.islink(path) or (os.path.lexists(path) and not os.path.isdir(path)):
+                            _remove(path)
+                        if not os.path.isdir(path):
+                            os.mkdir(path)
                         with contextlib.suppress(OSError):
-                            os.chmod(path, e.get("mode", 0o644))
-                        st = os.lstat(path)
-                        _write_local(key, {"t": "f", "s": e["s"], "m": st.st_mtime_ns, "disk": st.st_size,
-                                           "stub": True, "at": 0})
-                        if _eager(key):
-                            hydrate([key], rd=rd)
-                        else:
-                            stubs += 1
-                    else:
-                        whole = _hash_new()
-                        part = str(path) + ".rcpart"
-                        with open(part, "wb") as out:
-                            for cid, _n in e.get("c", []):
-                                data = blobs.get(_blob_path(cid))
-                                if data is None:
-                                    raise StoreError(f"piece of {os.path.basename(key)} is missing in the repo")
-                                if e.get("e"):
-                                    if enc is None:
-                                        enc, mac = _keys()
-                                    import io
-
-                                    def sink(b):
-                                        whole.update(b)
-                                        out.write(b)
-                                    _decode_frames(enc, cid.encode(), io.BytesIO(data), sink)
-                                else:
-                                    whole.update(data)
-                                    out.write(data)
-                        if whole.hexdigest() != e.get("h"):
-                            os.unlink(part)
-                            raise StoreError(f"{os.path.basename(key)} is damaged in the repo (checksum mismatch)")
-                        with contextlib.suppress(OSError):
-                            os.chmod(part, e.get("mode", 0o644))
-                        if e.get("mt"):
+                            os.chmod(path, e.get("mode", 0o755))
+                        _write_local(key, {"t": "d"})
+                    elif t == "l":
+                        if os.path.lexists(path):
+                            _remove(path)
+                        os.symlink(e.get("to", ""), path)
+                        _write_local(key, {"t": "l"})
+                    elif t == "f":
+                        if os.path.isdir(path) and not os.path.islink(path):
+                            _remove(path)
+                        big = e.get("s", 0) >= stub_min
+                        if big and not _eager(key):
+                            with open(str(path) + ".rcpart", "wb") as f:
+                                f.write(_stub_text(key, e))
                             with contextlib.suppress(OSError):
-                                os.utime(part, ns=(e["mt"], e["mt"]))
-                        os.replace(part, path)
-                        st = os.stat(path)
-                        _write_local(key, {"t": "f", "s": e["s"], "m": st.st_mtime_ns, "disk": st.st_size,
-                                           "ok": True, "at": time.time()})
-                restored += 1
-            except (StoreError, OSError) as ex:
-                log(f"[rconsole] repo storage: could not restore {key}: {_scrub(str(ex))}")
+                                os.chmod(str(path) + ".rcpart", e.get("mode", 0o644))
+                            os.replace(str(path) + ".rcpart", path)
+                            st = os.lstat(path)
+                            _write_local(key, {"t": "f", "s": e["s"], "m": st.st_mtime_ns, "disk": st.st_size,
+                                               "stub": True, "at": 0})
+                            stubs += 1
+                        else:
+                            part = str(path) + ".rcpart"
+                            try:
+                                if big:                  # streamed piece by piece, never held in memory
+                                    _fetch_into(rd, e, key, part)
+                                else:
+                                    _write_small(path, e, blobs)
+                                with contextlib.suppress(OSError):
+                                    os.chmod(part, e.get("mode", 0o644))
+                                if e.get("mt"):
+                                    with contextlib.suppress(OSError):
+                                        os.utime(part, ns=(e["mt"], e["mt"]))
+                                os.replace(part, path)
+                            finally:
+                                with contextlib.suppress(OSError):
+                                    os.unlink(part)
+                            st = os.stat(path)
+                            _write_local(key, {"t": "f", "s": e["s"], "m": st.st_mtime_ns, "disk": st.st_size,
+                                               "ok": True, "at": time.time()})
+                    unrestored.discard(key)
+                    restored += 1
+                except (StoreError, OSError) as ex:
+                    unrestored.add(key)
+                    log(f"[rconsole] repo storage: could not restore {key}: {_scrub(str(ex))}")
         with _lock:
-            for pre in wanted_prefix:
+            STATE["unrestored"] = sorted(unrestored)
+            for pre in sorted(wanted_prefix):
                 if pre not in STATE["synced_roots"]:
                     STATE["synced_roots"].append(pre)
     _save_state()
@@ -1734,18 +1894,40 @@ def materialize(prefix_filter=None, log=print):
 
 
 def materialize_vm(user, vm, log=print):
-    """Called when a system's root filesystem has just been (re)built: bring its stored folders back."""
-    if not (active() and _booted):
+    """Called when a system has just been (re)built, before it is marked ready: lay your files over it.
+    If the repo cannot be read the VM is remembered as pending and retried; nothing of it is uploaded meanwhile."""
+    if not wanted() or problems():
         return 0
+    marker = config.VM_DIR / user / vm / PENDING
     try:
+        if not _booted:
+            raise StoreError("repo storage is still starting")
         with _sync_lock:
-            r, s = materialize(prefix_filter=f"vm/{user}/{vm}/", log=log)
+            _opening.add((user, vm))
+            try:
+                r, s = materialize(prefix_filter=f"vm/{user}/{vm}/", log=log, overwrite=True)
+            finally:
+                _opening.discard((user, vm))
+        with contextlib.suppress(OSError):
+            marker.unlink()
         if r or s:
             log(f"[rconsole] repo storage: restored {r} item(s) of {user}/{vm} ({s} as placeholders)")
         return r
     except Exception as e:
-        log(f"[rconsole] repo storage: could not restore {user}/{vm}: {_scrub(str(e))}")
+        with contextlib.suppress(OSError):
+            marker.write_text("1")
+        log(f"[rconsole] repo storage: could not restore {user}/{vm}, will retry: {_scrub(str(e))}")
         return 0
+
+
+def retry_restores():
+    """Finish VM restores that failed (the repo was unreachable)."""
+    todo = {(p.parent.parent.name, p.parent.name) for p in config.VM_DIR.glob("*/*/" + PENDING)}
+    with _lock:
+        todo |= {tuple(k.split("/")[1:3]) for k in STATE.get("unrestored", ()) if k.startswith("vm/")}
+    for user, vm in sorted(todo):
+        if (config.VM_DIR / user / vm / ".ready").exists():
+            materialize_vm(user, vm, log=lambda m: None)
 
 
 def bootstrap(log=print):
@@ -1792,6 +1974,12 @@ def _retry_boot():
     except Exception as e:
         _set(last_error=_scrub(str(e)))
         return False
+
+
+def restore_now():
+    """Bring back, in the background, whatever the repo has that this disk lacks (after `backup restore`)."""
+    if active():
+        threading.Thread(target=_enable, name="rconsole-storage-restore", daemon=True).start()
 
 
 # ----------------------------------------------------------------------------- maintenance actions
@@ -1936,6 +2124,7 @@ def _loop():
             if _blocked:
                 _retry_boot()
             if active():
+                retry_restores()
                 sync_once("scheduled")
         except Exception:
             pass
@@ -1970,9 +2159,12 @@ def final(timeout=20):
 def forget_everything():
     """Tests / `reset`: drop the in-memory and on-disk bookkeeping (the repo is untouched)."""
     global _booted, _blocked
+    global _sys_at
+    _sys_at = 0.0
+    _no_baseline.clear()
     with _lock:
         STATE.update({"head": None, "man": {}, "store": {}, "local": {}, "blobs": [], "pins": [], "synced_roots": [],
-                      "orphans": {}, "forget": []})
+                      "orphans": {}, "forget": [], "unrestored": []})
         STATE.pop("provider", None)
         STUBS.clear()
         _last_up.clear()
