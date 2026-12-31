@@ -44,6 +44,7 @@ import functools
 import hashlib
 import json
 import os
+import platform
 import posixpath
 import re
 import shutil
@@ -93,6 +94,10 @@ USER_BIN_DIRS = ("/root/.local/bin", "/root/.cargo/bin", "/root/.bun/bin", "/roo
 SYSTEM_PATH = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/games:/usr/local/games"
 # Debian-family /etc/profile resets root's PATH without the games dirs (`sl`, `cowsay`, `fortune`
 # install there), so login shells append them again.
+# The same folders for interactive windows and login shells: /etc/profile (Alpine, Debian) *replaces*
+# PATH there, so bun, uv, cargo ... were "not found" although line-mode commands saw them.
+USER_PATH_SNIPPET = ('for _d in %s; do case ":$PATH:" in *":$_d:"*) ;; *) PATH="$_d:$PATH" ;; esac; done; '
+                     'unset _d; export PATH\n' % " ".join(reversed(USER_BIN_DIRS)))
 GAMES_PATH_SNIPPET = ('case ":$PATH:" in *:/usr/games:*) ;; *) PATH="$PATH:/usr/games:/usr/local/games"; export PATH ;; esac\n')
 ENV_FILE = ".rconsole_env"
 # systemd's postinst runs `journalctl --update-catalog`. Inside a VM there is no real /proc mount and
@@ -252,10 +257,13 @@ if [ -z "$RCONSOLE_PROFILE_LOADED" ]; then
   done
   unset _rc_f
 fi
-""" + GAMES_PATH_SNIPPET
+""" + USER_PATH_SNIPPET + GAMES_PATH_SNIPPET
 SAFE_PROC_FILES = procview.SAFE_ENTRIES   # harmless /proc entries every VM gets (Kali's login scripts read random/uuid)
 CACHE_KEEP = 4                      # downloaded rootfs tarballs kept for reuse
 TOOLS_SRC = config.HERE / "vmtools" / "rfetch.sh"
+# VMs without a PID namespace have no /proc/self, which Bun (and tools built with it) cannot do without.
+# This small library answers those calls; see vmtools/procfd.c.
+PROCFD_GUEST = "/usr/local/lib/rconsole/procfd.so"
 _VM_ID_RE = re.compile(r"[a-z0-9][a-z0-9._-]{0,31}\Z")
 
 
@@ -979,7 +987,7 @@ PROMPT_SOURCE = f'[ -r "$HOME/{PROMPT_FILE}" ] && . "$HOME/{PROMPT_FILE}"   # rc
 # The interactive prompt says which system you are in (<name>@root:<dir>), not the machine's long host id.
 # bash gets colours; busybox ash / dash only understand the plain form.
 PROMPT_FILE_TEXT = r"""# Managed by rconsole: the prompt shows which system you are in, e.g. ubuntu@root:~#
-""" + GAMES_PATH_SNIPPET + r"""case $- in
+""" + USER_PATH_SNIPPET + GAMES_PATH_SNIPPET + r"""case $- in
   *i*)
     if [ -n "$BASH_VERSION" ]; then
       PS1='\[\e[1;32m\]${RCONSOLE_VM:-vm}@root\[\e[0m\]:\[\e[1;34m\]\w\[\e[0m\]\$ '
@@ -1109,6 +1117,37 @@ def _arch_post_setup(rootfs):
             path.write_text(text)
 
 
+def _sync_procfd(root):
+    """Copy the /proc/self helper for this CPU into the VM (only when it changed)."""
+    cpu = {"x86_64": "x86_64", "amd64": "x86_64", "aarch64": "aarch64", "arm64": "aarch64"}.get(
+        platform.machine().lower())
+    if not cpu:
+        return
+    dest = Path(root) / PROCFD_GUEST.lstrip("/")
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    # a link planted by the VM must not make the server write outside it
+    if os.path.commonpath([os.path.realpath(root), os.path.realpath(dest.parent)]) != os.path.realpath(root):
+        return
+    data = (config.HERE / "vmtools" / f"procfd-{cpu}.so").read_bytes()
+    if dest.is_symlink() or not dest.exists() or dest.read_bytes() != data:
+        tmp = dest.parent / ".procfd.new"
+        tmp.unlink(missing_ok=True)
+        tmp.write_bytes(data)          # rename over the old one: running programs keep their copy
+        tmp.chmod(0o755)
+        os.replace(tmp, dest)
+
+
+def _with_procfd(sid, vm, inner, ns, user_env=None):
+    """Prefix ``inner`` so every program in a VM without /proc/self loads the helper. Set inside the VM
+    (through ``env``), never on the host-side proot process."""
+    root = rootfs_path(sid, vm)
+    if ns or not (root / PROCFD_GUEST.lstrip("/")).is_file() or not os.path.lexists(root / "usr/bin/env"):
+        return list(inner)
+    extra = (user_env or {}).get("LD_PRELOAD")
+    value = f"{PROCFD_GUEST}:{extra}" if extra else PROCFD_GUEST
+    return ["/usr/bin/env", f"LD_PRELOAD={value}", *inner]
+
+
 def sync_guest_tools(sid, vm=None):
     """Install the ``neofetch``/``fetch``/``rfetch`` shim into a VM.
 
@@ -1118,6 +1157,7 @@ def sync_guest_tools(sid, vm=None):
     try:
         dest_dir = rootfs_path(sid, vm) / "usr/local/bin"
         dest_dir.mkdir(parents=True, exist_ok=True)
+        _sync_procfd(rootfs_path(sid, vm))
         dest = dest_dir / "rfetch"
         if not dest.exists() or dest.stat().st_size != TOOLS_SRC.stat().st_size:
             shutil.copyfile(TOOLS_SRC, dest)
@@ -1758,10 +1798,13 @@ def spec(sid, cmd, cwd, forced=None, tty=False):
     sh = _guest_shell(sid, tgt.vm)
     inner = [sh, "-c", cmd] if cmd else [sh, "-l"]
     ns = pidns.ensure(sid, tgt.vm)
+    env = _vm_env(sid, tgt.vm, tty=tty)
+    inner = _with_procfd(sid, tgt.vm, inner, ns, env)
     argv = _proot_prefix(sid, tgt.vm, guest_cwd, is_admin(sid), own_pidns=ns) + inner
+    env.pop("LD_PRELOAD", None)          # a path inside the VM
     if ns:
         argv = pidns.wrap(sid, tgt.vm, argv, str(config.VM_DIR))
-    return Spec(argv, str(config.VM_DIR), _vm_env(sid, tgt.vm, tty=tty), VM, tgt.vm,
+    return Spec(argv, str(config.VM_DIR), env, VM, tgt.vm,
                 note=guest_cwd)
 
 
@@ -1780,11 +1823,13 @@ def argv_spec(sid, inner_argv, cwd, forced=None, extra_env=None, extra_binds=())
     config.ensure_private_dir(config.VM_DIR)
     guest_cwd = _vm_cwd(sid, tgt.vm, cwd)
     ns = pidns.ensure(sid, tgt.vm)
-    argv = _proot_prefix(sid, tgt.vm, guest_cwd, is_admin(sid), extra_binds, own_pidns=ns) + list(inner_argv)
-    if ns:
-        argv = pidns.wrap(sid, tgt.vm, argv, str(config.VM_DIR))
     env = _vm_env(sid, tgt.vm)
     env.update(extra_env or {})
+    inner = _with_procfd(sid, tgt.vm, inner_argv, ns, env)
+    argv = _proot_prefix(sid, tgt.vm, guest_cwd, is_admin(sid), extra_binds, own_pidns=ns) + inner
+    env.pop("LD_PRELOAD", None)
+    if ns:
+        argv = pidns.wrap(sid, tgt.vm, argv, str(config.VM_DIR))
     return Spec(argv, str(config.VM_DIR), env, VM, tgt.vm, note=guest_cwd)
 
 

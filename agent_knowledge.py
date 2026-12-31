@@ -38,7 +38,7 @@ person) or simply apt/apk. Prefer the lightest option; the machine is small and 
 `vm template save|bake|use` (pre-baked systems), `vm ports` (listening ports; `vm ports open <port> <name>` publishes one). Suggest a \
 `vm snapshot create` before risky system changes. The file manager opens .db/.sqlite files in a read-only database browser.
 - Node, browsers and video (when the person needs them, tell them to run the console command): `vm setup node` = current Node LTS + npm \
-tuned for small hosts + pnpm; `vm setup bun` = Bun (fast installs); `vm setup chromium` = a headless Chromium that works in a VM \
+tuned for small hosts + pnpm; `vm setup bun` = Bun (fast installs; also Node.js on Alpine); `vm setup chromium` = a headless Chromium that works in a VM \
 (the `chromium` command adds --no-sandbox, --disable-dev-shm-usage, --no-zygote; Puppeteer/Playwright find it through \
 PUPPETEER_EXECUTABLE_PATH/CHROME_PATH; Playwright needs executablePath '/usr/local/bin/chromium'); `vm setup video` = chromium + ffmpeg + fonts for \
 Remotion: `npx remotion render src/index.ts <Comp> out.mp4 --browser-executable=/usr/local/bin/chromium --concurrency=1`. Prefer \

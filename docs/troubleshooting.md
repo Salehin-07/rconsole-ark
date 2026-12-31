@@ -27,3 +27,9 @@
 | `rconsole update`: "GitHub refused the request" | A **public** repo needs no token: when GitHub's anonymous API limit is hit, the updater falls back to the release feed and plain download links by itself (1.5.11+). On older versions, or for a **private** fork, set `RCONSOLE_UPDATE_TOKEN` (and `RCONSOLE_UPDATE_REPO` for a fork). |
 | After a redeploy the version went back | The image was rebuilt from older code and no saved release could be re-applied (no persistent disk or backups): redeploy from the new release, or run `rconsole update` again. |
 | Changes not taking effect | No auto-reload; restart the server. Hard-refresh for static assets. |
+
+## `bun: not found` or Bun says `ENOENT` / "An unknown error occurred"
+
+Fixed in 1.11.1: update, then open a new window. On Alpine also run `vm setup bun` again. If it still
+happens, check `echo $LD_PRELOAD` (empty is normal only when `ls /proc/self` works) and see
+[Linux systems](vm.md).

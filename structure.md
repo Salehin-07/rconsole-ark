@@ -45,7 +45,11 @@ rconsole/
 ├── devsetup.py             # `vm setup <profile>`: per-family package sets + install scripts (python, build, node, ...)
 ├── cmd_fetch.py            # neofetch / fetch (target aware, width responsive) + rfetch
 ├── vmtools/
-│   └── rfetch.sh           # POSIX shim installed in every VM as neofetch / fetch / rfetch
+│   ├── rfetch.sh           # POSIX shim installed in every VM as neofetch / fetch / rfetch
+│   ├── docker, drun        # docker commands on top of udocker (`vm setup docker`)
+│   ├── procfd.c            # /proc/self answers for VMs without a PID namespace (preloaded into their programs)
+│   ├── procfd-<cpu>.so     # its committed builds (x86_64, aarch64; one file serves musl and glibc)
+│   └── build-procfd.sh     # rebuild them after editing procfd.c
 ├── cmd_jobs.py             # jobs, jobout, jobtail, fg, kill
 ├── cmd_env.py              # sudo env (per-user environment variables)
 ├── cmd_tooling.py          # sudo opencode (external TUI launcher)

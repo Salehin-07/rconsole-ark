@@ -272,3 +272,16 @@ lives at `/usr/bin/…`; call it by that path to use it instead of the shim.
 
 All of this is enforced in one place (`sandbox.py`), so it cannot be bypassed by
 calling the terminal websocket or the file APIs directly.
+
+## Tools on PATH, and VMs without `/proc/self`
+
+`~/.local/bin`, `~/.cargo/bin`, `~/.bun/bin`, `~/go/bin`, `~/.npm-global/bin` and `~/.deno/bin` are on `PATH`
+in commands, services and interactive windows alike.
+
+Where the host forbids user namespaces (Render and most containers) a VM has no `/proc/self`. Programs in it
+start with `LD_PRELOAD=/usr/local/lib/rconsole/procfd.so`, a small library ([source](../vmtools/procfd.c))
+that answers the lookups Bun and tools built with it need. It reveals nothing outside the VM. To run one
+program without it: `env -u LD_PRELOAD <command>`.
+
+Limits: statically linked programs do not load it, and on Alpine, Bun needs Node.js to run symlinked
+`node_modules/.bin` scripts (`vm setup bun` installs it). A VM with a real `/proc` needs none of this.

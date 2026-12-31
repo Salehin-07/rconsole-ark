@@ -3,6 +3,18 @@
 All notable changes. The format follows [Keep a Changelog](https://keepachangelog.com/); versions follow
 [Semantic Versioning](https://semver.org/).
 
+## 1.11.1 — 2026-12-31
+
+### Fixed
+- Interactive windows and login shells find `bun`, `uv`, `cargo` and other user-installed tools again
+  (`/etc/profile` was replacing `PATH`). No `export PATH=…` needed.
+- Bun in VMs without a PID namespace (no `/proc/self`, e.g. on Render): `bun install -g`, `bun link`,
+  `bun pm ls -g`, `bun init`, `bun create`, `bun build` and `bunx` no longer fail with `ENOENT` or
+  "An unknown error occurred". Such VMs now load a small helper, `/usr/local/lib/rconsole/procfd.so`, that
+  answers these lookups without exposing the host's `/proc`.
+- `vm setup bun` makes sure `bunx` exists, and on Alpine installs Node.js: musl Bun cannot run a symlinked
+  `node_modules/.bin` script itself in these VMs. **Alpine: run `vm setup bun` once more.**
+
 ## 1.11.0 — 2026-12-29
 
 ### Added

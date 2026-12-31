@@ -96,7 +96,8 @@ _ALPINE = {
               "zlib-dev jpeg-dev libpng-dev freetype-dev libwebp-dev yaml-dev "
               "openldap-dev cyrus-sasl-dev curl-dev bzip2-dev xz-dev readline-dev",
     "node":   "nodejs npm",
-    "bun":    "bash curl unzip libgcc libstdc++ ca-certificates",
+    # nodejs: runs node_modules/.bin scripts (bunx, bun create); musl Bun cannot without /proc/self
+    "bun":    "bash curl unzip libgcc libstdc++ ca-certificates nodejs",
     "chromium": "chromium nss freetype harfbuzz font-noto font-noto-emoji ttf-freefont",
     "video":  "ffmpeg font-noto font-noto-emoji",
     "rust":   "rust cargo",
@@ -321,6 +322,7 @@ export BUN_INSTALL=/root/.bun
 if [ ! -x /root/.bun/bin/bun ]; then
   curl -fsSL https://bun.sh/install | bash || echo "!! Bun could not be installed (needs a network connection)"
 fi
+[ -x /root/.bun/bin/bun ] && [ ! -e /root/.bun/bin/bunx ] && ln -s bun /root/.bun/bin/bunx
 """
 
 # Chromium cannot use its own sandbox inside a VM (no user namespaces under proot) and /dev/shm is tiny,
