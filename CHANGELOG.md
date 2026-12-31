@@ -5,6 +5,9 @@ All notable changes. The format follows [Keep a Changelog](https://keepachangelo
 
 ## 1.11.1 — 2026-12-31
 
+### Added
+- A small library (`vmtools/procfd.c`) for VMs without `/proc/self`, loaded into their programs.
+
 ### Fixed
 - Interactive windows and login shells find `bun`, `uv`, `cargo` and other user-installed tools again
   (`/etc/profile` was replacing `PATH`). No `export PATH=…` needed.
