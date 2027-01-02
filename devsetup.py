@@ -18,6 +18,7 @@ right set for each:
     docker  `docker run` without a daemon (udocker + a docker shim) + the real client for DOCKER_HOST
     udocker the same without the real Docker client
     kali    the command-line Kali toolset (``kali-linux-headless``) — Kali VMs only
+    gui     experimental graphical desktop — Alpine VMs only
     all     tools, build, python, node, rust and db (not bun, chromium, video, docker or kali)
 
 On Arch (``pacman``) the install is always preceded by a full ``pacman -Syu``: Arch does not support
@@ -52,13 +53,14 @@ PROFILES = {
     "docker": "`docker run` without a daemon (udocker + a docker shim; static images only on the host shell), "
               "plus the real client for DOCKER_HOST",
     "udocker": "Same as docker, without installing the real Docker client",
+    "gui":    "Alpine VM only, experimental: a graphical desktop (Xvnc, IceWM, file manager, editor, terminal)",
     "kali":   "Kali VM only: the command-line Kali toolset (kali-linux-headless — several GB, "
               "a long install)",
     "all":    "tools, build, python, node, rust and db (not bun, chromium, video, docker or kali)",
 }
 ORDER = ["tools", "build", "python", "node", "rust", "db"]
 # Profiles that only make sense on one system (profile -> distro id); anything else is refused.
-ONLY_ON = {"kali": "kali"}
+ONLY_ON = {"kali": "kali", "gui": "alpine"}
 
 # ---- package sets -----------------------------------------------------------
 _DEBIAN = {
@@ -87,6 +89,7 @@ _DEBIAN = {
               "python3 python3-pip wordlists",
 }
 _ALPINE = {
+    "gui":    "tigervnc icewm pcmanfm xterm mousepad font-dejavu adwaita-icon-theme",
     "base":   "ca-certificates curl git pkgconf",
     "tools":  "nano vim less wget curl git procps htop unzip zip xz bzip2 file tree jq "
               "rsync openssh-client iputils bind-tools net-tools",
@@ -163,6 +166,8 @@ def packages(profile, family):
         raise ValueError(f"unknown profile '{profile}'")
     if profile == "kali" and family != "debian":
         raise ValueError("the 'kali' profile needs a Debian-family (Kali) system")
+    if profile == "gui" and family != "alpine":
+        raise ValueError("the 'gui' profile needs an Alpine VM")
     seen, names = set(), []
     for part in ["base"] + expand(profile):
         for pkg in table[part].split():
@@ -232,7 +237,9 @@ def script(profile, family):
             extra += _CHROMIUM_SETUP
         elif part == "video":
             extra += _VIDEO_SETUP
-    if profile in ("docker", "udocker"):
+    if profile == "gui":
+        closing = 'echo "==> Done. Turn the desktop on with: gui on   (or open menu > Desktop)"'
+    elif profile in ("docker", "udocker"):
         closing = _DOCKER_NOTE
         extra = (_DOCKER_REAL_CLIENT if profile == "docker" else "") + _udocker_setup()
     else:

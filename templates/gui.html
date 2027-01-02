@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
+  <title>Desktop · Rconsole</title>
+  <link rel="icon" href="{{ url_for('static', filename='favicon-32.png') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='gui.css') }}">
+</head>
+<body>
+  <header id="bar">
+    <a class="btn" href="/console" title="Back to console">&larr;</a>
+    <select id="vm" aria-label="Alpine VM"></select>
+    <button id="power" class="btn primary" type="button" disabled>Turn on</button>
+    <span id="state" role="status">loading…</span>
+    <span class="live" hidden>
+      <button class="btn" id="kbd" type="button">Keyboard</button>
+      <button class="btn" data-key="65307" type="button">Esc</button>
+      <button class="btn" data-key="65289" type="button">Tab</button>
+      <button class="btn" data-mod="65507" type="button" aria-pressed="false">Ctrl</button>
+      <button class="btn" data-mod="65513" type="button" aria-pressed="false">Alt</button>
+      <button class="btn" id="clipbtn" type="button">Clipboard</button>
+      <button class="btn" id="full" type="button">Fullscreen</button>
+    </span>
+  </header>
+  <div id="clip" hidden>
+    <textarea id="cliptext" rows="3" aria-label="Clipboard text"></textarea>
+    <button class="btn" id="clipsend" type="button">Send to desktop</button>
+  </div>
+  <main id="screen"></main>
+  <div id="panel">
+    <h1>Alpine desktop <small>experimental</small></h1>
+    <p id="help"></p>
+    <pre id="log" hidden></pre>
+  </div>
+  <textarea id="typing" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" aria-label="Type into the desktop"></textarea>
+  <script type="module" src="{{ url_for('static', filename='gui.js') }}"></script>
+</body>
+</html>

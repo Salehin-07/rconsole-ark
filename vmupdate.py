@@ -48,6 +48,7 @@ from pathlib import Path
 
 import config
 import distros
+import gui
 import jobs
 import sandbox
 import vmlayer
@@ -367,10 +368,12 @@ def has_running(r):
 def stop_running(sid, vm, everything=False):
     """Stop what runs in ``vm`` (or, with ``everything``, everything of this user)."""
     if everything:
+        gui.stop(sid)
         services.stop_for(sid)
         jobs.kill_all_jobs(sid)
         termsess.kill_all_for(sid)
     else:
+        gui.stop(sid, vm)
         services.stop_for(sid, _vm_target(vm))
         jobs.kill_vm(sid, vm)
         termsess.kill_vm(sid, vm)

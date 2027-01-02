@@ -33,7 +33,7 @@ FILE = config.DATA_DIR / "exposed.json"
 NAME_RE = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?\Z")
 RESERVED = frozenset({
     "login", "logout", "api", "static", "ws", "healthz", "console", "admin",
-    "favicon", "robots", "sitemap", "assets", "index", "expose", "serve",
+    "favicon", "robots", "sitemap", "assets", "index", "expose", "serve", "gui",
 })
 PORT_MIN, PORT_MAX = 1024, 65535
 MAX_PER_USER = 20

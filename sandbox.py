@@ -1357,6 +1357,8 @@ def reset(sid, vm=None, keep_home=True):
         return False
     if install_state(sid, vm)["state"] == "updating":
         raise SandboxError(f"{vm} is being updated; wait for it to finish (`vm status`).")
+    import gui
+    gui.stop(sid, vm)
     pidns.stop(sid, vm)                 # nothing may keep running from a system that is being deleted
     procview.forget(base)
     (base / READY_MARKER).unlink(missing_ok=True)

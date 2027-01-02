@@ -81,6 +81,7 @@ Legend: 🔒 = needs `sudo` (admin). `<x>` = required, `[x]` = optional.
 | [`fm`](#fm) | file manager | |
 | [`vm`](#vm) | your Linux systems | |
 | [`shell`](#shell) | interactive window on the host shell | admins only |
+| [`gui`](#gui) | experimental graphical desktop of an Alpine VM | |
 | [`neofetch`](#neofetch--fetch--rfetch) / `fetch` / `rfetch` | system summary | |
 | [`expose`](#expose) / [`unexpose`](#unexpose) | publish a running server at `/name/` | |
 | [`kprocess`](#kprocess) | kill a process by PID | 🔒 |
@@ -125,7 +126,7 @@ history
 Prints your username.
 
 ### `version`
-Prints the rconsole version, e.g. `rconsole 1.11.1` (also in the first line of `help` and at `/healthz`).
+Prints the rconsole version, e.g. `rconsole 1.12.0-alpha` (also in the first line of `help` and at `/healthz`).
 `rconsole version` prints more (where it is installed, the last update).
 
 ### `cd`
@@ -401,6 +402,7 @@ Installs a ready-made toolchain **inside a VM** as a background job with live pr
 | `tools` | nano, vim, wget, curl, git, ps, htop, zip, jq, ssh … |
 | `docker` | `docker run ...` **without a daemon**: installs udocker, a `docker` command and `drun` (see [`docker`](#docker-containers-without-a-daemon)), plus the real Docker client for `DOCKER_HOST`. Runs in userspace, so no `-d`, `-p`, exec, build or compose; in a VM static images such as hello-world can't run (use the host shell) |
 | `udocker` | the same as `docker`, without the real Docker client |
+| `gui` | **Alpine VMs only, experimental.** Xvnc, IceWM, a file manager, editor and terminal for the [desktop](#gui) |
 | `kali` | **Kali VMs only.** The command-line Kali toolset (`kali-linux-headless`, no desktop) plus the basics it needs. Several GB and a long install; refused on any other system. Want more: `apt install kali-linux-large` |
 | `all` | `tools`, `build`, `python`, `node`, `rust`, `db` (not `bun`, `chromium`, `video`, `docker` or `kali`) |
 
@@ -422,6 +424,18 @@ it through the variables the profile sets in `~/.profile`. For **Remotion** run
 `npx remotion render src/index.ts MyComp out.mp4 --browser-executable=/usr/local/bin/chromium --concurrency=1`.
 A free host has about 512 MB RAM, so keep renders short and small; a render that ends with `Killed` ran out of memory.
 Extra browser flags: `CHROMIUM_EXTRA_FLAGS="--window-size=1280,720" chromium ...`.
+
+### `gui`
+
+Experimental graphical desktop for **Alpine** VMs. Install once with `vm setup gui`, then:
+
+| Command | Does |
+|---|---|
+| `gui` / `gui status [vm]` | installed, on or off, viewers |
+| `gui on [vm]` | start it; open it at `/gui` (menu > Desktop) |
+| `gui off [vm]` | stop it and free the memory |
+
+See [docs/desktop.md](docs/desktop.md).
 
 ### `neofetch` / `fetch` / `rfetch`
 System summary that **fits your screen** (logo beside, above, or hidden on phones).

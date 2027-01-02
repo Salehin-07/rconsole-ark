@@ -159,6 +159,14 @@ Other secrets are different: values you save with `sudo env` or `service add --e
 | `RCONSOLE_MCP_OAUTH` | `1` (on) | Let the Claude app, claude.ai and other clients that cannot send a header token connect by signing in here (OAuth 2.1) and approving; each connection shows up as a token you can switch off or revoke. Needs `RCONSOLE_MCP`. `0` turns the sign-in addresses off. |
 | `RCONSOLE_MCP_APPROVAL_WAIT` | `20` | Seconds a call that needs your approval waits for your decision before the agent is told to retry (0 to 120; 0 answers "pending" at once). |
 
+### Desktop (experimental)
+
+| Variable | Default | What it does |
+|---|---|---|
+| `RCONSOLE_GUI` | `1` (on) | Experimental graphical desktop for Alpine VMs. Nothing runs until a user turns one on. `0` removes it. |
+| `RCONSOLE_GUI_IDLE_MIN` | `15` | A desktop with no viewer turns itself off after this many minutes (0 keeps it on). |
+| `RCONSOLE_GUI_MAX` | `2` | Desktops that may run at once on this server. |
+
 ### Files in your GitHub repo
 
 | Variable | Default | What it does |

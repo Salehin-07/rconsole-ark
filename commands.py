@@ -15,6 +15,7 @@ focused modules and register themselves here with :func:`command`:
 - ``cmd_backup``    backup (encrypted backups to a git repo / folder)
 - ``cmd_storage`` storage (files kept in the GitHub repo)
 - ``cmd_cluster``  cluster (several instances acting as one)
+- ``cmd_gui``       gui (experimental Alpine desktop: on/off/status)
 - ``cmd_app``       app (install and run ra-apps from GitHub)
 - ``cmd_keepalive`` keepalive (self-ping so free instances never sleep)
 - ``cmd_fetch``    neofetch / fetch (target aware, responsive) and rfetch
@@ -69,6 +70,7 @@ import cmd_storage  # noqa: E402,F401
 import cmd_cluster  # noqa: E402,F401
 import cmd_mcp  # noqa: E402,F401
 import cmd_app  # noqa: E402,F401
+import cmd_gui  # noqa: E402,F401
 import editor  # noqa: E402,F401
 
 # Register the fun/novelty commands (cowsay, fortune, figlet, ...).

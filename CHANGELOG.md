@@ -3,6 +3,17 @@
 All notable changes. The format follows [Keep a Changelog](https://keepachangelog.com/); versions follow
 [Semantic Versioning](https://semver.org/).
 
+## 1.12.0-alpha — 2027-01-02
+
+### Added
+- Experimental graphical desktop for Alpine VMs: `vm setup gui`, `gui on|off|status`, and a `/gui` page (menu > Desktop)
+  that resizes to phone, tablet or PC. Off by default per VM; closes itself when unused. See `docs/desktop.md`.
+- Settings `RCONSOLE_GUI`, `RCONSOLE_GUI_IDLE_MIN`, `RCONSOLE_GUI_MAX`.
+- noVNC 1.6.0 vendored in `static/vendor/novnc` (MPL-2.0).
+
+### Changed
+- Pre-release tags (`-alpha`, `-beta`, `-rc`) are published as pre-releases and never move `latest`.
+
 ## 1.11.1 — 2026-12-31
 
 ### Added

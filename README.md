@@ -11,7 +11,7 @@
 > 🧾 **What's new** → [CHANGELOG.md](CHANGELOG.md) ·
 > ⬇️ **Self-host from a release** → [Releases](../../releases)
 
-**Version 1.11.1** · MIT licensed · made by Md Abu Salehin
+**Version 1.12.0-alpha** · MIT licensed · made by Md Abu Salehin
 
 **Free to host. Linux environments (PRoot) with a terminal, a file manager and a code editor, in any browser, phone included.**
 
@@ -71,6 +71,7 @@ Production server, Docker, Windows notes and the one-command VPS setup: [docs/qu
 | Host a bot, worker or website | [docs/hosting-apps.md](docs/hosting-apps.md) |
 | Use the AI agent, providers and skills | [docs/ai-agent.md](docs/ai-agent.md) |
 | Join several instances into one | [docs/cluster.md](docs/cluster.md) |
+| Use a graphical desktop (experimental, Alpine) | [docs/desktop.md](docs/desktop.md) |
 | Let an AI agent work here (MCP) | [docs/mcp.md](docs/mcp.md) |
 | Back up, restore, keep files in GitHub | [docs/backup.md](docs/backup.md) · [docs/repo-storage.md](docs/repo-storage.md) |
 | Change a setting (every environment variable) | [docs/configuration.md](docs/configuration.md) |

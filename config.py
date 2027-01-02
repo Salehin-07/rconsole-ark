@@ -53,6 +53,7 @@ Environment variables
 ``RCONSOLE_VM_ROOTFS_URL``     Override the root filesystem tarball URL.
 ``RCONSOLE_VM_ROOTFS_SHA256``  Expected sha256 for the override tarball.
 ``RCONSOLE_VM_PROOT``          Path to a proot binary (default: auto-detect).
+``RCONSOLE_GUI``               experimental Alpine desktop (default on); ``_IDLE_MIN``, ``_MAX``
 ``RCONSOLE_UPDATE_REPO``       GitHub ``owner/repo`` that ``rconsole update`` reads releases from
                                (default ``Salehin-07/rconsole-ark``; point it at your fork).
 ``RCONSOLE_UPDATE_TOKEN``      Optional GitHub token for ``rconsole update`` (private forks only: a
@@ -316,6 +317,11 @@ LOGIN_LOCKOUT_BASE = env_int("RCONSOLE_LOGIN_LOCKOUT", 30)
 LOGIN_LOCKOUT_MAX = 15 * 60
 
 # --- self-update (see updater.py): `rconsole update` ---------------------------------
+# experimental desktop for Alpine VMs (gui.py)
+GUI = env_bool("RCONSOLE_GUI", True)
+GUI_IDLE_MIN = max(0, min(env_int("RCONSOLE_GUI_IDLE_MIN", 15), 1440))
+GUI_MAX = max(1, min(env_int("RCONSOLE_GUI_MAX", 2), 16))
+
 UPDATE_REPO = (os.environ.get("RCONSOLE_UPDATE_REPO") or "Salehin-07/rconsole-ark").strip()
 UPDATE_TOKEN = (os.environ.get("RCONSOLE_UPDATE_TOKEN") or "").strip()
 # The GitHub API base. Only ever changed by the test-suite / a GitHub Enterprise mirror.

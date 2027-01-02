@@ -81,6 +81,8 @@ rconsole/
 ├── vmsnap.py               # `vm snapshot` / `vm clone` / `vm template`: tar.gz snapshots, clones, pre-baked templates, bake
 ├── vmports.py              # Active Ports: listening TCP ports per VM (via its processes) and the Open in Proxy toggle
 ├── dbview.py               # read-only SQLite engine for the file manager's DB tab (runs in a limited child process)
+├── gui.py                  # experimental Alpine desktop: Xvnc session, websocket bridge (page: templates/gui.html, static/gui.js)
+├── cmd_gui.py              # `gui on|off|status`
 ├── vmupdate.py             # `vm update`: lock, snapshot (hard links), upgrade, verify, rollback, crash recovery
 ├── dashboard.py            # Dashboard backend: resource sampler, admin section views, normal-user views (own things only), own-password change, admin actions, audit trail
 ├── serve.py                # Launcher: gunicorn if usable, else built-in threaded server (Windows)

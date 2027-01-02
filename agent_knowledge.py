@@ -44,6 +44,8 @@ PUPPETEER_EXECUTABLE_PATH/CHROME_PATH; Playwright needs executablePath '/usr/loc
 Remotion: `npx remotion render src/index.ts <Comp> out.mp4 --browser-executable=/usr/local/bin/chromium --concurrency=1`. Prefer \
 `pnpm install`/`bun install` over `npm install`. A free host has ~512 MB RAM: a render or build that ends with "Killed" ran out of memory. \
 Ubuntu's own chromium is a snap stub and cannot run here.
+- Desktop (experimental, Alpine VMs only): `vm setup gui` once, then `gui on|off|status [vm]`; the person views it at /gui \
+(menu > Desktop). It needs memory, so suggest `gui off` when done.
 - Docker daemons do not exist here; `docker run` is a userspace shim (no -d, exec, build, compose).
 
 ## Running things for the web

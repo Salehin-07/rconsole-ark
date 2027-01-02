@@ -17,6 +17,7 @@ import threading
 import agent_core
 import backup
 import fileops
+import gui
 import jobs
 import pidns
 import services
@@ -36,6 +37,7 @@ def stop_everything():
     agent_core.cancel_all()             # running agent turns stop; their background commands are killed
     fileops.cancel_all()                # a running compress / extract stops and cleans up its temp files
     services.stop_all_processes()
+    gui.stop_all()
     for sid in {k[0] for k in list(jobs.JOBS)}:
         jobs.kill_all_jobs(sid)
     for s in list(termsess.SESSIONS.values()):

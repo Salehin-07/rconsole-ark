@@ -238,6 +238,13 @@ SETTINGS = [
             "here and approving. Needs the MCP server on. Off: header tokens only."),
     _I("RCONSOLE_MCP_APPROVAL_WAIT", "mcp", "Wait for approval (s)", "MCP_APPROVAL_WAIT", 20, 0, 120,
        help="How long a call that needs your approval waits for you before the agent is told to retry. 0 answers at once."),
+    # ---- gui
+    _B("RCONSOLE_GUI", "gui", "Graphical desktop (experimental)", "GUI", True,
+       help="Lets users turn on a desktop in their Alpine VMs. Nothing runs until somebody turns one on."),
+    _I("RCONSOLE_GUI_IDLE_MIN", "gui", "Close after idle (min)", "GUI_IDLE_MIN", 15, 0, 1440,
+       help="A desktop with no viewer turns itself off after this many minutes. 0 keeps it on."),
+    _I("RCONSOLE_GUI_MAX", "gui", "Desktops at once", "GUI_MAX", 2, 1, 16,
+       help="How many desktops may run on this server at the same time. Each needs memory."),
     # ---- update
     _S("RCONSOLE_UPDATE_REPO", "update", "Update source repo", "UPDATE_REPO", "Salehin-07/rconsole-ark"),
     _K("RCONSOLE_UPDATE_TOKEN", "update", "Update token", "UPDATE_TOKEN"),
@@ -267,6 +274,7 @@ GROUP_TITLES = [
     ("keepalive", "Staying awake", "Pings that stop a free host from sleeping."),
     ("cluster", "Cluster", "Several instances (Render accounts, VPSes) acting as one."),
     ("mcp", "MCP server", "Let AI agents work here with tokens you control (tokens are made in Dashboard > AI agents (MCP))."),
+    ("gui", "Desktop", "The experimental graphical desktop for Alpine VMs."),
     ("update", "Updating", "Where updates come from."),
 ]
 

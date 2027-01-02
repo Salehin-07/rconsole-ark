@@ -1,6 +1,6 @@
 # Rconsole features
 
-Every feature of Rconsole 1.11.1, by area. This is the **map**; the details live in
+Every feature of Rconsole 1.12.0-alpha, by area. This is the **map**; the details live in
 [COMMANDS.md](COMMANDS.md) (each command, option and example), [README.md](README.md) (setup, configuration,
 security model), [DEPLOY.md](DEPLOY.md) and [FREE_HOSTING.md](FREE_HOSTING.md). A test fails when a command exists
 that is not mentioned here or in COMMANDS.md.
@@ -116,6 +116,7 @@ persistent `/root`. You are `root` inside and can install anything; no host priv
 | **Database viewer** | Opening `.db`, `.sqlite`, `.sqlite3`, `.db3`, `.s3db`, `.sl3` or `.sqlitedb` in the file manager shows a read-only SQLite browser: tables and views, sortable and searchable pages of rows, the schema, and a `SELECT` box. It runs in a limited child process and cannot write (read-only open, `query_only`, an authorizer, file-size limit, time limit). |
 | **`vm help`** | Short usage. |
 | **No questions asked** | Installs are non-interactive (`DEBIAN_FRONTEND=noninteractive`); `pip install` works without `--break-system-packages`; Kali gets a writable `/dev/net` and no banner; user tool directories (`~/.local/bin`, `~/.cargo/bin`, `~/.bun/bin`, `~/go/bin`) are on `PATH`. |
+| **Desktop (experimental)** | `vm setup gui` (profile `gui`) + `gui on|off`, or the `/gui` page: a graphical desktop (IceWM, file manager, editor, terminal) in an **Alpine** VM that resizes to any screen. Off runs nothing. See `docs/desktop.md`. |
 | **`docker`** | `docker run`/`pull`/`images`/`ps`/`rm`/`rmi`/… **without a daemon** (a shim over udocker, installed in the image and by `vm setup docker`). `drun` is `docker run`. `DOCKER_HOST` forwards to a real engine. Daemon-only features (`-d`, `exec`, `logs`, `build`, `compose`) explain why they are impossible. |
 | **`neofetch` / `fetch` / `rfetch`** | Screen-fitting system summary: your target's (a VM's own distro and packages) or rconsole's; `rfetch` is always rconsole's. |
 | **Not a hard sandbox** | The VM is a convenience boundary, not a security one (see the [security model](README.md#security-model)). |
@@ -286,6 +287,7 @@ All through environment variables (`config.py`); the full table with defaults is
 | Cluster (several instances as one) | `RCONSOLE_CLUSTER_KEY`, `RCONSOLE_CLUSTER_JOIN`, `RCONSOLE_CLUSTER_NAME`, `RCONSOLE_CLUSTER_ROLE`, `RCONSOLE_CLUSTER_MODE`, `RCONSOLE_CLUSTER_URL`, `RCONSOLE_CLUSTER_TAGS`, `RCONSOLE_CLUSTER_PRIORITY`, `RCONSOLE_CLUSTER_FAILOVER`, `RCONSOLE_CLUSTER_FILES`, `RCONSOLE_CLUSTER_FILES_MAX_MB` |
 | Backups and restore | `RCONSOLE_BACKUP_URL`, `RCONSOLE_BACKUP_TOKEN`, `RCONSOLE_BACKUP_USER`, `RCONSOLE_BACKUP_BRANCH`, `RCONSOLE_BACKUP_DIR`, `RCONSOLE_BACKUP_PASSPHRASE`, `RCONSOLE_BACKUP_ENCRYPT`, `RCONSOLE_BACKUP_INTERVAL`, `RCONSOLE_BACKUP_MAX_MB`, `RCONSOLE_RESTORE_SETUP`, `RCONSOLE_RESTORE_DEPS` |
 | MCP server (AI agents) | `RCONSOLE_MCP`, `RCONSOLE_MCP_OAUTH`, `RCONSOLE_MCP_APPROVAL_WAIT` |
+| Desktop (experimental) | `RCONSOLE_GUI`, `RCONSOLE_GUI_IDLE_MIN`, `RCONSOLE_GUI_MAX` |
 | Files in your GitHub repo | `RCONSOLE_STORAGE`, `RCONSOLE_STORAGE_SYSTEM`, `RCONSOLE_STORAGE_ENCRYPT`, `RCONSOLE_STORAGE_BRANCH`, `RCONSOLE_STORAGE_CHUNK_MB`, `RCONSOLE_STORAGE_CACHE_MB`, `RCONSOLE_STORAGE_STUB_MB`, `RCONSOLE_STORAGE_INTERVAL` |
 | Other storage services | `RCONSOLE_BACKUP_TO`, `RCONSOLE_S3_ENDPOINT`, `RCONSOLE_S3_BUCKET`, `RCONSOLE_S3_REGION`, `RCONSOLE_S3_ACCESS_KEY`, `RCONSOLE_S3_SECRET_KEY`, `RCONSOLE_WEBDAV_URL`, `RCONSOLE_WEBDAV_USER`, `RCONSOLE_WEBDAV_PASSWORD`, `RCONSOLE_CLOUD_ACCOUNT`, `RCONSOLE_GOOGLE_CLIENT_ID`, `RCONSOLE_GOOGLE_CLIENT_SECRET`, `RCONSOLE_ONEDRIVE_CLIENT_ID`, `RCONSOLE_DROPBOX_APP_KEY`, `RCONSOLE_STORE_DIR`, `RCONSOLE_STORE_PREFIX` |
 | Updating | `RCONSOLE_UPDATE_REPO`, `RCONSOLE_UPDATE_TOKEN`, `RCONSOLE_UPDATE_API` |
@@ -304,6 +306,7 @@ All through environment variables (`config.py`); the full table with defaults is
 | VM isolation / restore | `RCONSOLE_VM_PIDNS` (`auto` \| `on` \| `off`: one PID namespace per VM), `RCONSOLE_RESTORE_DEPS` (reinstall each VM's packages after a restore, default on) |
 | Backups | `RCONSOLE_BACKUP_URL`, `RCONSOLE_BACKUP_TOKEN`, `RCONSOLE_BACKUP_DIR`, `RCONSOLE_BACKUP_PASSPHRASE`, `RCONSOLE_BACKUP_INTERVAL`, `RCONSOLE_BACKUP_MAX_MB`, `RCONSOLE_BACKUP_BRANCH` (branch that receives snapshots, default `rconsole-backup`), `RCONSOLE_BACKUP_USER` (git user for the token, default `x-access-token`), `RCONSOLE_BACKUP_ENCRYPT` (default on; turning it off stores plain snapshots), `RCONSOLE_RESTORE_SETUP` (re-run `vm setup` profiles after a restore, default on) |
 | Updating | `RCONSOLE_UPDATE_REPO`, `RCONSOLE_UPDATE_TOKEN`, `RCONSOLE_UPDATE_API` (GitHub API base; tests / Enterprise mirrors only) |
+| Desktop | `RCONSOLE_GUI` (default on), `RCONSOLE_GUI_IDLE_MIN` (default 15), `RCONSOLE_GUI_MAX` (default 2) |
 | Docker shim | `DRUN_MODE`, `DRUN_PULL_OPTS`, `DOCKER_SHIM_LOCAL`, `DOCKER_HOST` |
 
 ---

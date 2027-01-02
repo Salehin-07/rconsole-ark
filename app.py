@@ -36,6 +36,7 @@ import apps
 import auth
 import backup
 import cluster
+import cmd_vm
 import clusterio
 import clusterfs
 import cloudconnect
@@ -49,6 +50,7 @@ import vmports
 import exposure
 import fileops
 import gitstore
+import gui
 import keepalive
 import services
 import settings
@@ -501,7 +503,7 @@ def console_page():
     # The Dashboard link is only rendered for admins: everyone else never even receives it.
     return render_template(
         "console.html", username=session["username"], theme=theme, cache_v=cache_v,
-        is_admin=auth.is_admin(session["username"]),
+        is_admin=auth.is_admin(session["username"]), gui_enabled=gui.enabled(),
     )
 
 
@@ -964,6 +966,68 @@ def api_jobtail():
         return {"error": "no such job"}, 404
     text, new_off = job.read_from(off)
     return {"text": text, "off": new_off, "alive": job.alive}
+
+
+# ---------------------------------------------------------------------------
+# Experimental graphical desktop for Alpine VMs (gui.py)
+# ---------------------------------------------------------------------------
+@app.get("/gui")
+def gui_page():
+    if "username" not in session:
+        return redirect(url_for("login"))
+    return render_template("gui.html")
+
+
+@app.get("/api/gui")
+def api_gui():
+    if "username" not in session:
+        return {"error": "unauthorized"}, 401
+    sid = session["username"]
+    vms = gui.alpine_vms(sid)
+    vm = request.args.get("vm", "")
+    if vm not in vms:
+        vm = vms[0] if vms else ""
+    state_of = gui.status(sid, vm) if vm else {"vm": "", "installed": False, "running": False, "ready": False}
+    return {"enabled": gui.enabled(), "vms": vms, **state_of}
+
+
+@app.post("/api/gui")
+def api_gui_action():
+    if "username" not in session:
+        return {"error": "unauthorized"}, 401
+    sid = session["username"]
+    data = request.get_json(silent=True) or {}
+    vm, action = str(data.get("vm", "")), data.get("action")
+    try:
+        if action == "on":
+            gui.start(sid, vm)
+        elif action == "off":
+            gui.stop(sid, vm)
+        elif action == "install":
+            gui.check(sid, vm)
+            res = cmd_vm._start_setup({"sid": sid}, vm, gui.PROFILE)
+            if not isinstance(res, dict):
+                return {"error": str(res)}, 409
+            return {"ok": True, "job": res["jobtail"]}
+        else:
+            return {"error": "unknown action"}, 400
+    except (gui.GuiError, sandbox.SandboxError, OSError) as e:
+        return {"error": str(e)}, 409
+    return {"ok": True}
+
+
+@sock.route("/ws/gui", endpoint="ws_gui")
+def ws_gui(ws):
+    import clusterunified
+    if clusterunified.is_gateway() and not request.headers.get(clusterunified.HEADER):
+        return clusterunified.relay_ws(ws, request)
+    username = session.get("username")
+    if not username or auth.get_user(username) is None:
+        return
+    try:
+        gui.bridge(ws, username, request.args.get("vm", ""))
+    except (gui.GuiError, OSError) as e:
+        app.logger.info("desktop viewer for %s: %s", username, e)
 
 
 # ---------------------------------------------------------------------------

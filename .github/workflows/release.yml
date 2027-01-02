@@ -73,7 +73,8 @@ jobs:
             gh release upload "$TAG" $FILES --clobber
             gh release edit "$TAG" --title "rconsole $VERSION" --notes-file dist/NOTES.md
           else
-            gh release create "$TAG" $FILES --title "rconsole $VERSION" --notes-file dist/NOTES.md --verify-tag --latest
+            case "$TAG" in *-*) KIND="--prerelease --latest=false" ;; *) KIND="--latest" ;; esac   # alpha/beta/rc never become "latest"
+            gh release create "$TAG" $FILES --title "rconsole $VERSION" --notes-file dist/NOTES.md --verify-tag $KIND
           fi
 
   image:
@@ -100,7 +101,7 @@ jobs:
           images: ghcr.io/${{ github.repository }}
           tags: |
             type=raw,value=${{ env.TAG }}
-            type=raw,value=latest
+            type=raw,value=latest,enable=${{ !contains(env.TAG, '-') }}
           labels: |
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
             org.opencontainers.image.licenses=MIT

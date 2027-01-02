@@ -41,7 +41,7 @@ _HOP = {"host", "connection", "keep-alive", "transfer-encoding", "upgrade", "con
 _RESP_DROP = {"connection", "keep-alive", "transfer-encoding", "upgrade", "te", "trailer", "content-encoding"}
 
 # Endpoints a member always answers itself (health probes, assets, node-to-node traffic).
-LOCAL_ENDPOINTS = {"healthz", "static", "cluster_op", "cluster_pty", "cluster_sso", "ws_terminal"}
+LOCAL_ENDPOINTS = {"healthz", "static", "cluster_op", "cluster_pty", "cluster_sso", "ws_terminal", "ws_gui"}
 
 
 # ------------------------------------------------------------------ mode
@@ -253,7 +253,7 @@ def relay_ws(ws, request):
         ws.send("\r\n\x1b[31m[rconsole] the head is not reachable\x1b[0m\r\n")
         return
     u = urlsplit(base)
-    target = "/ws" + ("?" + request.query_string.decode("latin-1") if request.query_string else "")
+    target = request.path + ("?" + request.query_string.decode("latin-1") if request.query_string else "")
     scheme = request.headers.get("X-Forwarded-Proto", request.scheme).split(",")[0].strip()
     scheme = scheme if scheme in ("http", "https") else "http"
     hdrs = {"Cookie": request.headers.get("Cookie", ""),

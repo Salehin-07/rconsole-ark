@@ -8,6 +8,7 @@ import commands
 import config
 import dashboard
 import exposure
+import gui
 import jobs
 import services
 import sandbox
@@ -95,6 +96,7 @@ def cmd_ruser(ctx, args):
 
 def _migrate_user_data(old, new):
     """Move per-user state (tabs, aliases, env) and the VM to the new name."""
+    gui.stop(old)
     jobs.kill_all_jobs(old)
     state.kill_all_hosts(old)
     with termsess.SESSIONS_LOCK:
@@ -112,6 +114,7 @@ def _migrate_user_data(old, new):
 
 
 def _migrate_cleanup(name):
+    gui.stop(name)
     jobs.kill_all_jobs(name)
     state.kill_all_hosts(name)
     with termsess.SESSIONS_LOCK:
@@ -140,6 +143,7 @@ def cmd_rboot(ctx, args):
     try:
         for sid in list(state.STATE.keys()):
             try:
+                gui.stop(sid)
                 jobs.kill_all_jobs(sid)
             except Exception:
                 pass
