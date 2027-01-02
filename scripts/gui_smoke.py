@@ -4,6 +4,7 @@ import struct
 import sys
 import tempfile
 import time
+import traceback
 from pathlib import Path
 
 os.environ["RCONSOLE_DATA_DIR"] = tempfile.mkdtemp()
@@ -14,6 +15,20 @@ import gui  # noqa: E402
 import sandbox  # noqa: E402
 
 SID, VM = "ci", "alpine"
+
+
+def report(kind, exc, tb):
+    """Put the failure in a GitHub annotation, with the end of the desktop's log, so it is readable via the API."""
+    text = "".join(traceback.format_exception(kind, exc, tb))[-1500:]
+    try:
+        text += "\n--- gui.log ---\n" + gui.log_path(SID, VM).read_text(errors="replace")[-2000:]
+    except OSError:
+        pass
+    print("::error::" + text.replace("%", "%25").replace("\r", "").replace("\n", "%0A"))
+    sys.__excepthook__(kind, exc, tb)
+
+
+sys.excepthook = report
 
 
 def recv(s, n):
@@ -32,7 +47,9 @@ script.write_text(devsetup.script("gui", "alpine"))
 spec = sandbox.spec(SID, "@vm:alpine sh /tmp/setup-gui.sh", "/root")
 import subprocess  # noqa: E402
 
-subprocess.run(spec.argv, cwd=spec.cwd, env=spec.env, check=True, timeout=600)
+setup = subprocess.run(spec.argv, cwd=spec.cwd, env=spec.env, timeout=600, capture_output=True, text=True)
+print(setup.stdout[-4000:], setup.stderr[-2000:])
+assert setup.returncode == 0, f"vm setup gui failed: {(setup.stdout + setup.stderr)[-1200:]}"
 assert gui.installed(SID, VM), "a desktop program is missing after `vm setup gui`"
 gui.start(SID, VM)
 try:
