@@ -18,9 +18,15 @@ A graphical Linux desktop inside an **Alpine** VM, used from the browser on a ph
 
 ## What you get
 
-IceWM (taskbar, menu, workspaces), PCManFM (file manager and desktop icons), Mousepad (editor) and XTerm.
-Install any other graphical program with `apk add`. The desktop resizes to your browser window. On a phone:
-tap to click, long press to right-click, and the bar has Keyboard, Esc, Tab, Ctrl, Alt and Clipboard.
+A dark desktop with its own wallpaper and icons: Openbox (windows and right-click menu), a tint2 panel (Apps button,
+launchers, running windows, clock), the rofi app search, PCManFM (files and desktop icons), Mousepad (editor) and
+LXTerminal. Install any other graphical program with `apk add`; it appears in **Apps**. The look is written once into
+`/root/.config`, so your own changes stay. Delete `/root/.config/rconsole-gui-v2` to get the defaults back.
+If you installed the first 1.12.0-alpha desktop (IceWM), press **Install** again.
+
+The desktop resizes to your browser window. On a phone:
+tap to click, long press to right-click, and the bar has Keyboard, Esc, Tab, Ctrl, Alt and Clipboard. The arrow button
+hides the bar to give the desktop the whole screen.
 
 ## Cost
 

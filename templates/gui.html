@@ -9,29 +9,36 @@
 </head>
 <body>
   <header id="bar">
-    <a class="btn" href="/console" title="Back to console">&larr;</a>
+    <a class="btn icon" href="/console" title="Back to console" aria-label="Back to console"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></a>
+    <span id="status"><i></i><span id="state" role="status">loading…</span></span>
     <select id="vm" aria-label="Alpine VM"></select>
-    <button id="power" class="btn primary" type="button" disabled>Turn on</button>
-    <span id="state" role="status">loading…</span>
     <span class="live" hidden>
-      <button class="btn" id="kbd" type="button">Keyboard</button>
-      <button class="btn" data-key="65307" type="button">Esc</button>
-      <button class="btn" data-key="65289" type="button">Tab</button>
-      <button class="btn" data-mod="65507" type="button" aria-pressed="false">Ctrl</button>
-      <button class="btn" data-mod="65513" type="button" aria-pressed="false">Alt</button>
-      <button class="btn" id="clipbtn" type="button">Clipboard</button>
-      <button class="btn" id="full" type="button">Fullscreen</button>
+      <button class="btn" id="kbd" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/></svg><span>Keyboard</span></button>
+      <button class="btn key" data-key="65307" type="button">Esc</button>
+      <button class="btn key" data-key="65289" type="button">Tab</button>
+      <button class="btn key" data-mod="65507" type="button" aria-pressed="false">Ctrl</button>
+      <button class="btn key" data-mod="65513" type="button" aria-pressed="false">Alt</button>
+      <button class="btn" id="clipbtn" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="5" width="12" height="16" rx="2"/><path d="M9 5V3h6v2"/></svg><span>Clipboard</span></button>
+      <button class="btn" id="full" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg><span>Fullscreen</span></button>
+      <button class="btn icon" id="hide" type="button" title="Hide toolbar" aria-label="Hide toolbar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 15l6-6 6 6"/></svg></button>
     </span>
+    <button id="off" class="btn danger" type="button" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v9M6.3 7a8 8 0 1011.4 0"/></svg><span>Turn off</span></button>
   </header>
+  <button id="show" class="btn" type="button" hidden aria-label="Show toolbar">•••</button>
   <div id="clip" hidden>
-    <textarea id="cliptext" rows="3" aria-label="Clipboard text"></textarea>
-    <button class="btn" id="clipsend" type="button">Send to desktop</button>
+    <textarea id="cliptext" rows="3" aria-label="Clipboard text" placeholder="Paste text here"></textarea>
+    <button class="btn primary" id="clipsend" type="button">Send to desktop</button>
   </div>
   <main id="screen"></main>
   <div id="panel">
-    <h1>Alpine desktop <small>experimental</small></h1>
-    <p id="help"></p>
-    <pre id="log" hidden></pre>
+    <div class="card">
+      <div class="hero"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 21h8M12 16v5"/></svg></div>
+      <h1>Alpine Desktop</h1>
+      <span class="badge">Experimental</span>
+      <p id="help"></p>
+      <button id="power" class="btn primary big" type="button" disabled>Turn on</button>
+      <pre id="log" hidden></pre>
+    </div>
   </div>
   <textarea id="typing" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" aria-label="Type into the desktop"></textarea>
   <script type="module" src="{{ url_for('static', filename='gui.js') }}"></script>

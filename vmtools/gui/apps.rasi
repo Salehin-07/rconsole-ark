@@ -1,0 +1,9 @@
+* { bg: #141726f5; fg: #e4e7fb; accent: #6366f1; background-color: transparent; text-color: @fg; font: "Sans 11"; }
+window { background-color: @bg; border: 1px; border-color: @accent; border-radius: 0px; width: 360px; padding: 14px; }
+inputbar { background-color: #ffffff12; border-radius: 10px; padding: 10px; children: [entry]; }
+entry { placeholder: "Search apps…"; }
+listview { lines: 7; columns: 1; spacing: 4px; margin: 10px 0px 0px 0px; scrollbar: false; }
+element { padding: 8px; border-radius: 8px; spacing: 10px; }
+element selected { background-color: @accent; }
+element-icon { size: 26px; }
+element-text { vertical-align: 0.5; }

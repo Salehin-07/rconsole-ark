@@ -5,7 +5,10 @@ const $ = (id) => document.getElementById(id);
 const screenEl = $("screen"), vmSel = $("vm"), power = $("power"), typing = $("typing");
 let rfb = null, info = null, timer = null, installing = false, retryAt = 0;
 
-const say = (text) => { $("state").textContent = text; };
+const say = (text, tone = "") => {
+  $("state").textContent = text;
+  $("status").dataset.tone = tone;
+};
 const help = (text) => { $("help").textContent = text; };
 
 async function api(body) {
@@ -24,6 +27,13 @@ function disconnect() {
   if (old) old.disconnect();
   screenEl.replaceChildren();
   document.querySelector(".live").hidden = true;
+  bar(true);
+}
+
+// The toolbar can be tucked away so the desktop gets the whole screen.
+function bar(shown) {
+  $("bar").hidden = !shown;
+  $("show").hidden = shown;
 }
 
 function connect() {
@@ -35,7 +45,7 @@ function connect() {
   conn.qualityLevel = 5;          // lighter on slow links and small hosts
   conn.compressionLevel = 2;
   conn.addEventListener("connect", () => {
-    say("connected");
+    say("connected", "ok");
     document.querySelector(".live").hidden = false;
   });
   conn.addEventListener("disconnect", () => {
@@ -54,13 +64,15 @@ function render() {
   }
   vmSel.hidden = vms.length < 2;
   power.disabled = !enabled || !vm || installing;
-  power.textContent = !installed ? "Install" : running ? "Turn off" : "Turn on";
+  power.textContent = !installed ? "Install desktop" : running ? "Starting…" : "Turn on";
+  if (running) power.disabled = true;
+  $("off").hidden = !running;
   if (!enabled) { say("disabled"); help("The desktop is switched off on this server (RCONSOLE_GUI)."); }
   else if (!vm) { say("no Alpine VM"); help("Install one from the console: vm install alpine"); }
-  else if (installing) { say("installing…"); }
-  else if (!installed) { say("not installed"); help("Install adds Xvnc, IceWM, a file manager, an editor and a terminal to this VM. It takes a few minutes, once."); }
+  else if (installing) { say("installing…", "busy"); }
+  else if (!installed) { say("not installed"); help("Install adds a dark desktop with a panel, app launcher, files, editor and terminal to this VM. It takes a few minutes, once."); }
   else if (!running) { say("off"); help("The desktop is off and uses no memory or CPU. Turn it on when you need it."); }
-  else if (!ready) { say("starting…"); help("Starting the desktop…"); }
+  else if (!ready) { say("starting…", "busy"); help("Starting the desktop…"); }
   if (!running && rfb) disconnect();
   if (running && ready && !rfb && Date.now() >= retryAt) connect();
 }
@@ -94,14 +106,26 @@ power.addEventListener("click", async () => {
   power.disabled = true;
   try {
     if (!info.installed) await install();
-    else {
-      if (info.running) disconnect();
-      await api({ action: info.running ? "off" : "on", vm: vmSel.value });
-    }
+    else await api({ action: "on", vm: vmSel.value });
   } catch (e) { alert(e.message); }
   installing = false;
   refresh();
 });
+$("off").addEventListener("click", async () => {
+  if ($("off").dataset.sure !== "yes") {             // a second tap confirms: open programs will close
+    $("off").dataset.sure = "yes";
+    $("off").lastElementChild.textContent = "Tap again";
+    setTimeout(() => { $("off").dataset.sure = ""; $("off").lastElementChild.textContent = "Turn off"; }, 3000);
+    return;
+  }
+  $("off").dataset.sure = "";
+  $("off").lastElementChild.textContent = "Turn off";
+  disconnect();
+  try { await api({ action: "off", vm: vmSel.value }); } catch (e) { alert(e.message); }
+  refresh();
+});
+$("hide").addEventListener("click", () => bar(false));
+$("show").addEventListener("click", () => bar(true));
 vmSel.addEventListener("change", () => { disconnect(); $("log").hidden = true; refresh(); });
 document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
 

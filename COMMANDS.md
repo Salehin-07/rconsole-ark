@@ -402,7 +402,7 @@ Installs a ready-made toolchain **inside a VM** as a background job with live pr
 | `tools` | nano, vim, wget, curl, git, ps, htop, zip, jq, ssh … |
 | `docker` | `docker run ...` **without a daemon**: installs udocker, a `docker` command and `drun` (see [`docker`](#docker-containers-without-a-daemon)), plus the real Docker client for `DOCKER_HOST`. Runs in userspace, so no `-d`, `-p`, exec, build or compose; in a VM static images such as hello-world can't run (use the host shell) |
 | `udocker` | the same as `docker`, without the real Docker client |
-| `gui` | **Alpine VMs only, experimental.** Xvnc, IceWM, a file manager, editor and terminal for the [desktop](#gui) |
+| `gui` | **Alpine VMs only, experimental.** Xvnc, Openbox, a panel, app search, file manager, editor and terminal for the [desktop](#gui) |
 | `kali` | **Kali VMs only.** The command-line Kali toolset (`kali-linux-headless`, no desktop) plus the basics it needs. Several GB and a long install; refused on any other system. Want more: `apt install kali-linux-large` |
 | `all` | `tools`, `build`, `python`, `node`, `rust`, `db` (not `bun`, `chromium`, `video`, `docker` or `kali`) |
 

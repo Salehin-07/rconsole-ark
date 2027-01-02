@@ -1,0 +1,5 @@
+[Desktop Entry]
+Type=Application
+Name=Files
+Exec=pcmanfm
+Icon=/usr/local/share/rconsole-gui/files.png

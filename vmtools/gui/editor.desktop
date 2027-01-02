@@ -1,0 +1,5 @@
+[Desktop Entry]
+Type=Application
+Name=Editor
+Exec=mousepad
+Icon=/usr/local/share/rconsole-gui/editor.png

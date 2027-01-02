@@ -1,6 +1,6 @@
 """Experimental graphical desktop for Alpine VMs.
 
-Xvnc (X server and VNC server in one), IceWM and PCManFM run inside the VM; the browser talks to it with
+Xvnc (X server and VNC server in one), Openbox, tint2, rofi and PCManFM run inside the VM; the browser talks to it with
 noVNC through ``/ws/gui``. Nothing listens on a network port: TCP and abstract X sockets are off and the VNC
 stream is a Unix socket inside the VM's own filesystem, so one VM can never reach another VM's screen.
 Off means off: no process exists until someone turns the desktop on, and Xvnc exits by itself after
@@ -15,6 +15,7 @@ import stat
 import subprocess
 import threading
 import time
+from pathlib import Path
 
 import config
 import sandbox
@@ -24,42 +25,11 @@ SOCK_DIR = ("tmp", ".rconsole-gui")        # inside the VM
 SOCK_NAME = "rfb.sock"
 DISPLAY = ":71"
 MAX_VIEWERS = 3                            # per desktop; every viewer holds a server thread
-NEEDED = ("usr/bin/Xvnc", "usr/bin/icewm")
+NEEDED = ("usr/bin/Xvnc", "usr/bin/openbox", "usr/bin/tint2", "usr/bin/rofi")
 
-# Runs inside the VM. $1 = seconds without a viewer before the desktop closes (0 = never).
-SESSION = r"""
-d=/tmp/.rconsole-gui
-rm -rf "$d"; mkdir -p "$d" /tmp/.X11-unix || exit 1
-chmod 700 "$d"; rm -f /tmp/.X71-lock /tmp/.X11-unix/X71
-export DISPLAY=:71 XDG_RUNTIME_DIR="$d"
-mkdir -p /root/.icewm /root/Desktop
-[ -f /root/.icewm/menu ] || cat > /root/.icewm/menu <<'M'
-prog "Terminal" utilities-terminal xterm -fa Monospace -fs 11
-prog "Files" system-file-manager pcmanfm
-prog "Text editor" accessories-text-editor mousepad
-M
-[ -f /root/.icewm/toolbar ] || cp /root/.icewm/menu /root/.icewm/toolbar
-for a in Terminal:xterm:utilities-terminal Files:pcmanfm:system-file-manager Editor:mousepad:accessories-text-editor; do
-  n=${a%%:*}; r=${a#*:}
-  [ -e "/root/Desktop/$n.desktop" ] || [ -e /root/.icewm/.rc-icons ] || printf '[Desktop Entry]\nType=Application\nName=%s\nExec=%s\nIcon=%s\n' "$n" "${r%:*}" "${r#*:}" > "/root/Desktop/$n.desktop"
-done
-: > /root/.icewm/.rc-icons
-Xvnc :71 -rfbunixpath "$d/rfb.sock" -rfbport -1 -SecurityTypes None -nolisten tcp -nolisten local \
-     -geometry 1280x720 -depth 24 -AcceptSetDesktopSize -AlwaysShared -MaxDisconnectionTime "$1" &
-x=$!
-trap 'kill $x 2>/dev/null' TERM INT
-i=0
-while [ ! -S "$d/rfb.sock" ]; do
-  kill -0 $x 2>/dev/null || exit 1
-  i=$((i+1)); [ $i -gt 120 ] && { kill $x; exit 1; }
-  sleep 0.25 2>/dev/null || sleep 1
-done
-icewm & w=$!
-pcmanfm --desktop >/dev/null 2>&1 & f=$!
-wait $x
-kill $w $f 2>/dev/null
-rm -rf "$d"
-"""
+ASSETS = Path(__file__).resolve().parent / "vmtools" / "gui"
+SHARE = "/usr/local/share/rconsole-gui"     # where the VM sees its copy of the assets
+SESSION = (ASSETS / "session.sh").read_text(encoding="utf-8")
 
 
 class GuiError(Exception):
@@ -124,6 +94,16 @@ def log_path(sid, vm):
     return sandbox.vm_dir(sid, vm) / "gui.log"
 
 
+def _share_assets(sid, vm):
+    """A fresh per-VM copy of the theme files. The VM can write to it, so never the server's own folder."""
+    dest = sandbox.vm_dir(sid, vm) / "gui-share"
+    if dest.is_symlink():
+        dest.unlink()
+    shutil.rmtree(dest, ignore_errors=True)          # never follows links the VM may have left inside
+    shutil.copytree(ASSETS, dest)
+    return dest
+
+
 def start(sid, vm):
     """Turn the desktop of ``vm`` on (a no-op when it already runs). Returns quickly."""
     check(sid, vm)
@@ -135,7 +115,8 @@ def start(sid, vm):
         if sum(_alive(r) for r in _desktops.values()) >= config.GUI_MAX:
             raise GuiError(f"{config.GUI_MAX} desktop(s) are already running on this server; turn one off first")
         idle = str(config.GUI_IDLE_MIN * 60)
-        spec = sandbox.argv_spec(sid, ["/bin/sh", "-c", SESSION, "gui-session", idle], "/root", forced=f"vm:{vm}")
+        spec = sandbox.argv_spec(sid, ["/bin/sh", "-c", SESSION, "gui-session", idle], "/root", forced=f"vm:{vm}",
+                                 extra_binds=[(str(_share_assets(sid, vm)), SHARE)])
         nice = shutil.which("nice")
         argv = ([nice, "-n", "5"] if nice else []) + list(spec.argv)      # the server and terminals go first
         with open(log_path(sid, vm), "wb") as log:

@@ -54,7 +54,7 @@ class EnvironmentVariableTests(unittest.TestCase):
     def test_non_prefixed_variables_exist_in_the_code(self):
         blob = "\n".join(p.read_text(encoding="utf-8", errors="ignore") for p in code_files()
                          ) + "\n".join(p.read_text(encoding="utf-8", errors="ignore")
-                                       for p in (ROOT / "vmtools").glob("*"))
+                                       for p in (ROOT / "vmtools").glob("*") if p.is_file())
         for name in envvars.names():
             if not name.startswith("RCONSOLE_"):
                 self.assertRegex(blob, rf"\b{name}\b", f"{name} is documented but not used")

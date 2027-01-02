@@ -53,7 +53,7 @@ PROFILES = {
     "docker": "`docker run` without a daemon (udocker + a docker shim; static images only on the host shell), "
               "plus the real client for DOCKER_HOST",
     "udocker": "Same as docker, without installing the real Docker client",
-    "gui":    "Alpine VM only, experimental: a graphical desktop (Xvnc, IceWM, file manager, editor, terminal)",
+    "gui":    "Alpine VM only, experimental: a graphical desktop (Xvnc, Openbox, panel, app launcher, files, editor, terminal)",
     "kali":   "Kali VM only: the command-line Kali toolset (kali-linux-headless — several GB, "
               "a long install)",
     "all":    "tools, build, python, node, rust and db (not bun, chromium, video, docker or kali)",
@@ -89,7 +89,7 @@ _DEBIAN = {
               "python3 python3-pip wordlists",
 }
 _ALPINE = {
-    "gui":    "tigervnc icewm pcmanfm xterm mousepad font-dejavu adwaita-icon-theme",
+    "gui":    "tigervnc openbox tint2 rofi pcmanfm lxterminal mousepad font-dejavu adwaita-icon-theme",
     "base":   "ca-certificates curl git pkgconf",
     "tools":  "nano vim less wget curl git procps htop unzip zip xz bzip2 file tree jq "
               "rsync openssh-client iputils bind-tools net-tools",

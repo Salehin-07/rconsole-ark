@@ -3,7 +3,7 @@ name: Desktop (real Alpine)
 on:
   push:
     branches: [main]
-    paths: ["gui.py", "devsetup.py", "sandbox.py", "scripts/gui_smoke.py", ".github/workflows/gui.yml"]
+    paths: ["gui.py", "devsetup.py", "sandbox.py", "scripts/gui_smoke.py", "vmtools/gui/**", ".github/workflows/gui.yml"]
   workflow_dispatch:
 
 permissions:

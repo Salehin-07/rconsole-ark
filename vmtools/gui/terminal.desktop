@@ -1,0 +1,5 @@
+[Desktop Entry]
+Type=Application
+Name=Terminal
+Exec=lxterminal
+Icon=/usr/local/share/rconsole-gui/terminal.png

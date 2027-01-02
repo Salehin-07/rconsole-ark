@@ -1,0 +1,61 @@
+# background 1: the panel, 2: active task, 3: idle task
+rounded = 12
+border_width = 1
+background_color = #141726 92
+border_color = #6366f1 35
+rounded = 8
+border_width = 0
+background_color = #6366f1 55
+border_color = #000000 0
+rounded = 8
+border_width = 0
+background_color = #ffffff 7
+border_color = #000000 0
+
+panel_items = PLTSC
+panel_size = 98% 44
+panel_margin = 0 6
+panel_padding = 6 4 6
+panel_background_id = 1
+panel_position = bottom center horizontal
+panel_layer = top
+strut_policy = follow_size
+wm_menu = 1
+font_shadow = 0
+
+button = new
+button_text =   Apps
+button_tooltip = All apps
+button_font = Sans Bold 10
+button_font_color = #ffffff 100
+button_background_id = 2
+button_padding = 10 2
+button_lclick_command = rofi -show drun
+
+launcher_padding = 6 2 6
+launcher_icon_size = 28
+launcher_background_id = 0
+launcher_item_app = /usr/local/share/rconsole-gui/terminal.desktop
+launcher_item_app = /usr/local/share/rconsole-gui/files.desktop
+launcher_item_app = /usr/local/share/rconsole-gui/editor.desktop
+
+taskbar_mode = single_desktop
+taskbar_padding = 4 0 4
+task_maximum_size = 160 36
+task_padding = 8 4 6
+task_font = Sans 9
+task_font_color = #e4e7fb 100
+task_icon = 1
+task_text = 1
+task_background_id = 3
+task_active_background_id = 2
+mouse_left = toggle_iconify
+mouse_middle = close
+
+systray_padding = 4 2 4
+systray_icon_size = 20
+
+time1_format = %H:%M
+time1_font = Sans Bold 10
+clock_font_color = #e4e7fb 100
+clock_padding = 8 0

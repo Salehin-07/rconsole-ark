@@ -7,7 +7,7 @@ All notable changes. The format follows [Keep a Changelog](https://keepachangelo
 
 ### Added
 - Experimental graphical desktop for Alpine VMs: `vm setup gui`, `gui on|off|status`, and a `/gui` page (menu > Desktop)
-  that resizes to phone, tablet or PC. Off by default per VM; closes itself when unused. See `docs/desktop.md`.
+  that resizes to phone, tablet or PC (Openbox, tint2 panel, rofi app search, dark theme and wallpaper). Off by default per VM; closes itself when unused. See `docs/desktop.md`.
 - Settings `RCONSOLE_GUI`, `RCONSOLE_GUI_IDLE_MIN`, `RCONSOLE_GUI_MAX`.
 - noVNC 1.6.0 vendored in `static/vendor/novnc` (MPL-2.0).
 

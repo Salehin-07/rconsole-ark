@@ -33,7 +33,7 @@ spec = sandbox.spec(SID, "@vm:alpine sh /tmp/setup-gui.sh", "/root")
 import subprocess  # noqa: E402
 
 subprocess.run(spec.argv, cwd=spec.cwd, env=spec.env, check=True, timeout=600)
-assert gui.installed(SID, VM), "Xvnc or icewm is missing after `vm setup gui`"
+assert gui.installed(SID, VM), "a desktop program is missing after `vm setup gui`"
 gui.start(SID, VM)
 try:
     for _ in range(120):
@@ -57,10 +57,13 @@ try:
     assert (width, height) == (1280, 720), (width, height)
     log = gui.log_path(SID, VM).read_text(errors="replace")
     print(log[-3000:])
-    for name in ("icewm", "pcmanfm"):
+    for name in ("openbox", "tint2", "pcmanfm"):
         assert any(name in Path(f"/proc/{p}/cmdline").read_bytes().decode(errors="replace")
                    for p in os.listdir("/proc") if p.isdigit()), f"{name} is not running"
     s.close()
+    root = sandbox.rootfs_path(SID, VM) / "root"
+    assert "Rconsole" in (root / ".config/openbox/rc.xml").read_text(), "the theme was not applied"
+    assert (root / "Desktop/terminal.desktop").exists()
     print("desktop OK")
 finally:
     gui.stop_all()
