@@ -43,22 +43,25 @@ def recv(s, n):
 sandbox.install(SID, "alpine", wait=True)
 assert VM in sandbox.installed_vms(SID), sandbox.install_state(SID, VM)
 script = sandbox.rootfs_path(SID, VM) / "tmp" / "setup-gui.sh"
-script.write_text(devsetup.script("gui", "alpine"))
+script.write_text(devsetup.script("gui-all", "alpine"))
 spec = sandbox.spec(SID, "@vm:alpine sh /tmp/setup-gui.sh", "/root")
 import subprocess  # noqa: E402
 
 setup = subprocess.run(spec.argv, cwd=spec.cwd, env=spec.env, timeout=600, capture_output=True, text=True)
 print(setup.stdout[-4000:], setup.stderr[-2000:])
 assert setup.returncode == 0, f"vm setup gui failed: {(setup.stdout + setup.stderr)[-1200:]}"
-assert gui.installed(SID, VM), "a desktop program is missing after `vm setup gui`"
-gui.start(SID, VM)
-try:
+for mode in gui.MODES:
+    assert gui.installed(SID, VM, mode), f"a program of the {mode} desktop is missing after `vm setup gui all`"
+
+
+def run(mode, programs):
+    assert gui.start(SID, VM, mode) == mode
     for _ in range(120):
         if gui.status(SID, VM)["ready"]:
             break
         time.sleep(0.5)
-    assert gui.status(SID, VM)["ready"], gui.log_path(SID, VM).read_text(errors="replace")
-    time.sleep(3)
+    assert gui.status(SID, VM)["ready"], f"{mode}: the desktop did not come up"
+    time.sleep(4)
     s = gui.connect(SID, VM)
     s.settimeout(30)
     version = recv(s, 12)
@@ -68,19 +71,33 @@ try:
     s.sendall(b"\x01")                        # None
     assert recv(s, 4) == b"\0\0\0\0"
     s.sendall(b"\x01")                        # shared
-    width, height = struct.unpack(">HH", recv(s, 4))
-    recv(s, 16)
+    assert struct.unpack(">HH", recv(s, 4)) == (1280, 720)
+    pixel_format = recv(s, 16)
+    assert pixel_format[1] == (16 if mode == "phone" else 24), f"{mode}: colour depth {pixel_format[1]}"
     recv(s, struct.unpack(">I", recv(s, 4))[0])
-    assert (width, height) == (1280, 720), (width, height)
-    log = gui.log_path(SID, VM).read_text(errors="replace")
-    print(log[-3000:])
-    for name in ("openbox", "tint2", "pcmanfm"):
-        assert any(name in Path(f"/proc/{p}/cmdline").read_bytes().decode(errors="replace")
-                   for p in os.listdir("/proc") if p.isdigit()), f"{name} is not running"
     s.close()
-    root = sandbox.rootfs_path(SID, VM) / "root"
-    assert "Rconsole" in (root / ".config/openbox/rc.xml").read_text(), "the theme was not applied"
-    assert (root / "Desktop/terminal.desktop").exists()
-    print("desktop OK")
+    running = ""
+    for p in os.listdir("/proc"):
+        if p.isdigit():
+            try:
+                running += Path(f"/proc/{p}/cmdline").read_bytes().decode(errors="replace") + "\n"
+            except OSError:
+                pass
+    for name in programs:
+        assert name in running, f"{mode}: {name} is not running"
+    if mode == "phone":
+        rc = (sandbox.rootfs_path(SID, VM) / "tmp/.rconsole-gui/openbox.xml").read_text()
+        assert "<maximized>yes</maximized>" in rc and 'key="W-q"' in rc, "the phone window rules were not applied"
+    else:
+        home = sandbox.home_path(SID, VM)                      # /root of the VM is mounted from here
+        assert "Rconsole" in (home / ".config/openbox/rc.xml").read_text(), "the theme was not applied"
+        assert (home / "Desktop/terminal.desktop").exists()
+    print(gui.log_path(SID, VM).read_text(errors="replace")[-1500:])
+    print(f"{mode} desktop OK")
+
+
+try:
+    run("phone", ("openbox", "tint2"))
+    run("pc", ("openbox", "tint2", "pcmanfm"))             # switching modes restarts the desktop
 finally:
     gui.stop_all()

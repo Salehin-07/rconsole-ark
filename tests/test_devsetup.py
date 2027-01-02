@@ -17,7 +17,7 @@ class ProfileTests(unittest.TestCase):
             for profile in devsetup.PROFILES:
                 if profile == "kali" and family != "debian":
                     continue                      # Kali is Debian-family only (tested below)
-                if profile == "gui" and family != "alpine":
+                if profile.startswith("gui") and family != "alpine":
                     continue
                 text = devsetup.script(profile, family)
                 with tempfile.NamedTemporaryFile("w", suffix=".sh") as f:

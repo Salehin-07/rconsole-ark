@@ -18,7 +18,7 @@ right set for each:
     docker  `docker run` without a daemon (udocker + a docker shim) + the real client for DOCKER_HOST
     udocker the same without the real Docker client
     kali    the command-line Kali toolset (``kali-linux-headless``) — Kali VMs only
-    gui     experimental graphical desktop — Alpine VMs only
+    gui     experimental graphical desktop (gui [phone|pc|all]) — Alpine VMs only
     all     tools, build, python, node, rust and db (not bun, chromium, video, docker or kali)
 
 On Arch (``pacman``) the install is always preceded by a full ``pacman -Syu``: Arch does not support
@@ -53,14 +53,18 @@ PROFILES = {
     "docker": "`docker run` without a daemon (udocker + a docker shim; static images only on the host shell), "
               "plus the real client for DOCKER_HOST",
     "udocker": "Same as docker, without installing the real Docker client",
-    "gui":    "Alpine VM only, experimental: a graphical desktop (Xvnc, Openbox, panel, app launcher, files, editor, terminal)",
+    "gui":    "Alpine VM only, experimental: graphical desktop; `gui [phone|pc|all]`, picked from your screen when not said",
+    "gui-phone": "Alpine VM only: the very light phone desktop (one app on screen, big menu and bar)",
+    "gui-pc": "Alpine VM only: the PC desktop (windows, panel, app search, files, editor, terminal)",
+    "gui-all": "Alpine VM only: both the phone and the PC desktop",
     "kali":   "Kali VM only: the command-line Kali toolset (kali-linux-headless — several GB, "
               "a long install)",
     "all":    "tools, build, python, node, rust and db (not bun, chromium, video, docker or kali)",
 }
 ORDER = ["tools", "build", "python", "node", "rust", "db"]
 # Profiles that only make sense on one system (profile -> distro id); anything else is refused.
-ONLY_ON = {"kali": "kali", "gui": "alpine"}
+GUI_PROFILES = ("gui", "gui-phone", "gui-pc", "gui-all")
+ONLY_ON = {"kali": "kali", **dict.fromkeys(GUI_PROFILES, "alpine")}
 
 # ---- package sets -----------------------------------------------------------
 _DEBIAN = {
@@ -89,7 +93,8 @@ _DEBIAN = {
               "python3 python3-pip wordlists",
 }
 _ALPINE = {
-    "gui":    "tigervnc openbox tint2 rofi pcmanfm lxterminal mousepad font-dejavu adwaita-icon-theme",
+    "gui-phone": "tigervnc openbox tint2 rofi xterm nnn nano xdotool xsetroot font-dejavu",
+    "gui-pc": "tigervnc openbox tint2 rofi pcmanfm lxterminal mousepad font-dejavu adwaita-icon-theme",
     "base":   "ca-certificates curl git pkgconf",
     "tools":  "nano vim less wget curl git procps htop unzip zip xz bzip2 file tree jq "
               "rsync openssh-client iputils bind-tools net-tools",
@@ -166,10 +171,12 @@ def packages(profile, family):
         raise ValueError(f"unknown profile '{profile}'")
     if profile == "kali" and family != "debian":
         raise ValueError("the 'kali' profile needs a Debian-family (Kali) system")
-    if profile == "gui" and family != "alpine":
+    if profile in GUI_PROFILES and family != "alpine":
         raise ValueError("the 'gui' profile needs an Alpine VM")
     seen, names = set(), []
-    for part in ["base"] + expand(profile):
+    # "gui" alone (scripts, templates, recorded setups) means the PC desktop; the console resolves it first.
+    parts = {"gui": ["gui-pc"], "gui-all": ["gui-phone", "gui-pc"]}.get(profile) or expand(profile)
+    for part in ["base"] + parts:
         for pkg in table[part].split():
             if pkg not in seen:
                 seen.add(pkg)
@@ -237,7 +244,7 @@ def script(profile, family):
             extra += _CHROMIUM_SETUP
         elif part == "video":
             extra += _VIDEO_SETUP
-    if profile == "gui":
+    if profile in GUI_PROFILES:
         closing = 'echo "==> Done. Turn the desktop on with: gui on   (or open menu > Desktop)"'
     elif profile in ("docker", "udocker"):
         closing = _DOCKER_NOTE

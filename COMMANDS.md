@@ -402,7 +402,10 @@ Installs a ready-made toolchain **inside a VM** as a background job with live pr
 | `tools` | nano, vim, wget, curl, git, ps, htop, zip, jq, ssh … |
 | `docker` | `docker run ...` **without a daemon**: installs udocker, a `docker` command and `drun` (see [`docker`](#docker-containers-without-a-daemon)), plus the real Docker client for `DOCKER_HOST`. Runs in userspace, so no `-d`, `-p`, exec, build or compose; in a VM static images such as hello-world can't run (use the host shell) |
 | `udocker` | the same as `docker`, without the real Docker client |
-| `gui` | **Alpine VMs only, experimental.** Xvnc, Openbox, a panel, app search, file manager, editor and terminal for the [desktop](#gui) |
+| `gui` | **Alpine VMs only, experimental.** `vm setup gui [phone\|pc\|all]` installs the [desktop](#gui); without a choice your screen decides |
+| `gui-phone` | **Alpine only.** Same as `vm setup gui phone` |
+| `gui-pc` | **Alpine only.** Same as `vm setup gui pc` |
+| `gui-all` | **Alpine only.** Same as `vm setup gui all` |
 | `kali` | **Kali VMs only.** The command-line Kali toolset (`kali-linux-headless`, no desktop) plus the basics it needs. Several GB and a long install; refused on any other system. Want more: `apt install kali-linux-large` |
 | `all` | `tools`, `build`, `python`, `node`, `rust`, `db` (not `bun`, `chromium`, `video`, `docker` or `kali`) |
 
@@ -427,12 +430,13 @@ Extra browser flags: `CHROMIUM_EXTRA_FLAGS="--window-size=1280,720" chromium ...
 
 ### `gui`
 
-Experimental graphical desktop for **Alpine** VMs. Install once with `vm setup gui`, then:
+Experimental graphical desktop for **Alpine** VMs, in two forms: a light **phone** desktop and a **pc** desktop.
+Install once with `vm setup gui [phone|pc|all]` (nothing chosen: the screen you type it on decides), then:
 
 | Command | Does |
 |---|---|
 | `gui` / `gui status [vm]` | installed, on or off, viewers |
-| `gui on [vm]` | start it; open it at `/gui` (menu > Desktop) |
+| `gui on [phone\|pc] [vm]` | start it (or switch); open it at `/gui` (menu > Desktop) |
 | `gui off [vm]` | stop it and free the memory |
 
 See [docs/desktop.md](docs/desktop.md).

@@ -3,6 +3,11 @@ import RFB from "./vendor/novnc/core/rfb.js";
 
 const $ = (id) => document.getElementById(id);
 const screenEl = $("screen"), vmSel = $("vm"), power = $("power"), typing = $("typing");
+// The server picks the desktop from this when you don't: a small touch screen is a phone.
+const device = matchMedia("(pointer: coarse)").matches && Math.min(screen.width, screen.height) < 600 ? "phone" : "pc";
+document.cookie = `rc_screen=${device}; path=/; max-age=31536000; SameSite=Lax`;
+let choice = null;
+const label = (m) => (m === "phone" ? "Phone" : "PC");
 let rfb = null, info = null, timer = null, installing = false, retryAt = 0;
 
 const say = (text, tone = "") => {
@@ -42,8 +47,10 @@ function connect() {
   rfb = conn;
   conn.resizeSession = true;      // the desktop takes the size of this window (phone, tablet, PC)
   conn.scaleViewport = true;
-  conn.qualityLevel = 5;          // lighter on slow links and small hosts
-  conn.compressionLevel = 2;
+  conn.qualityLevel = device === "phone" ? 4 : 6;
+  conn.compressionLevel = 1;      // less server time per frame: quicker response
+  conn.showDotCursor = device === "phone";
+  conn.focusOnClick = device !== "phone";   // a tap must not close the on-screen keyboard
   conn.addEventListener("connect", () => {
     say("connected", "ok");
     document.querySelector(".live").hidden = false;
@@ -57,20 +64,30 @@ function connect() {
 }
 
 function render() {
-  const { vms, enabled, vm, installed, running, ready } = info;
+  const { vms, enabled, vm, running, ready, modes = [], mode } = info;
+  choice = choice || (modes.includes(device) || !modes.length ? device : modes[0]);
+  const installed = modes.includes(running ? mode : choice);
+  for (const button of document.querySelectorAll("[data-mode]")) {
+    button.setAttribute("aria-pressed", String(button.dataset.mode === choice));
+    button.disabled = running || installing;
+  }
+  $("swap").hidden = !running || modes.length < 2;
+  $("swap").lastElementChild.textContent = label(mode === "phone" ? "pc" : "phone");
   if (vmSel.options.length !== vms.length) {
     vmSel.replaceChildren(...vms.map((v) => new Option(v, v)));
     if (vm) vmSel.value = vm;
   }
   vmSel.hidden = vms.length < 2;
   power.disabled = !enabled || !vm || installing;
-  power.textContent = !installed ? "Install desktop" : running ? "Starting…" : "Turn on";
+  power.textContent = !installed ? `Install ${label(choice)} desktop` : running ? "Starting…" : "Turn on";
   if (running) power.disabled = true;
   $("off").hidden = !running;
   if (!enabled) { say("disabled"); help("The desktop is switched off on this server (RCONSOLE_GUI)."); }
   else if (!vm) { say("no Alpine VM"); help("Install one from the console: vm install alpine"); }
   else if (installing) { say("installing…", "busy"); }
-  else if (!installed) { say("not installed"); help("Install adds a dark desktop with a panel, app launcher, files, editor and terminal to this VM. It takes a few minutes, once."); }
+  else if (!installed) { say("not installed"); help(choice === "phone"
+    ? "A very light, thumb-friendly desktop: one app on screen, a big menu and bar. Installs once."
+    : "Windows, panel, app search, files, editor and terminal. Installs once and takes a few minutes."); }
   else if (!running) { say("off"); help("The desktop is off and uses no memory or CPU. Turn it on when you need it."); }
   else if (!ready) { say("starting…", "busy"); help("Starting the desktop…"); }
   if (!running && rfb) disconnect();
@@ -88,7 +105,7 @@ async function refresh() {
 async function install() {
   installing = true;
   render();
-  const { job } = await api({ action: "install", vm: vmSel.value });
+  const { job } = await api({ action: "install", vm: vmSel.value, mode: choice });
   const log = $("log");
   log.hidden = false;
   log.textContent = "";
@@ -105,8 +122,8 @@ async function install() {
 power.addEventListener("click", async () => {
   power.disabled = true;
   try {
-    if (!info.installed) await install();
-    else await api({ action: "on", vm: vmSel.value });
+    if (!info.modes.includes(choice)) await install();
+    else await api({ action: "on", vm: vmSel.value, mode: choice });
   } catch (e) { alert(e.message); }
   installing = false;
   refresh();
@@ -122,6 +139,15 @@ $("off").addEventListener("click", async () => {
   $("off").lastElementChild.textContent = "Turn off";
   disconnect();
   try { await api({ action: "off", vm: vmSel.value }); } catch (e) { alert(e.message); }
+  refresh();
+});
+for (const button of document.querySelectorAll("[data-mode]")) {
+  button.addEventListener("click", () => { choice = button.dataset.mode; render(); });
+}
+$("swap").addEventListener("click", async () => {
+  choice = info.mode === "phone" ? "pc" : "phone";
+  disconnect();
+  try { await api({ action: "on", vm: vmSel.value, mode: choice }); } catch (e) { alert(e.message); }
   refresh();
 });
 $("hide").addEventListener("click", () => bar(false));

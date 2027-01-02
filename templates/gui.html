@@ -18,6 +18,7 @@
       <button class="btn key" data-key="65289" type="button">Tab</button>
       <button class="btn key" data-mod="65507" type="button" aria-pressed="false">Ctrl</button>
       <button class="btn key" data-mod="65513" type="button" aria-pressed="false">Alt</button>
+      <button class="btn" id="swap" type="button" hidden>⇄ <span>PC</span></button>
       <button class="btn" id="clipbtn" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="5" width="12" height="16" rx="2"/><path d="M9 5V3h6v2"/></svg><span>Clipboard</span></button>
       <button class="btn" id="full" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg><span>Fullscreen</span></button>
       <button class="btn icon" id="hide" type="button" title="Hide toolbar" aria-label="Hide toolbar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 15l6-6 6 6"/></svg></button>
@@ -36,6 +37,10 @@
       <h1>Alpine Desktop</h1>
       <span class="badge">Experimental</span>
       <p id="help"></p>
+      <div class="seg" role="group" aria-label="Desktop type">
+        <button class="btn" type="button" data-mode="phone" aria-pressed="false">Phone</button>
+        <button class="btn" type="button" data-mode="pc" aria-pressed="false">PC</button>
+      </div>
       <button id="power" class="btn primary big" type="button" disabled>Turn on</button>
       <pre id="log" hidden></pre>
     </div>

@@ -8,6 +8,7 @@ Off means off: no process exists until someone turns the desktop on, and Xvnc ex
 """
 import atexit
 import os
+import re
 import shutil
 import signal
 import socket
@@ -17,6 +18,8 @@ import threading
 import time
 from pathlib import Path
 
+from flask import has_request_context, request
+
 import config
 import sandbox
 
@@ -25,7 +28,10 @@ SOCK_DIR = ("tmp", ".rconsole-gui")        # inside the VM
 SOCK_NAME = "rfb.sock"
 DISPLAY = ":71"
 MAX_VIEWERS = 3                            # per desktop; every viewer holds a server thread
-NEEDED = ("usr/bin/Xvnc", "usr/bin/openbox", "usr/bin/tint2", "usr/bin/rofi")
+MODES = ("phone", "pc")
+_BASE = ("usr/bin/Xvnc", "usr/bin/openbox", "usr/bin/tint2", "usr/bin/rofi")
+NEEDED = {"phone": _BASE + ("usr/bin/xterm", "usr/bin/xdotool", "usr/bin/nnn"),
+          "pc": _BASE + ("usr/bin/pcmanfm", "usr/bin/lxterminal")}
 
 ASSETS = Path(__file__).resolve().parent / "vmtools" / "gui"
 SHARE = "/usr/local/share/rconsole-gui"     # where the VM sees its copy of the assets
@@ -44,12 +50,29 @@ def enabled():
     return bool(config.GUI) and os.name == "posix"
 
 
-def installed(sid, vm):
+def installed(sid, vm, mode=None):
+    """Is ``mode`` (or, without one, any desktop) installed in ``vm``?"""
     root = sandbox.rootfs_path(sid, vm)
-    try:
-        return all(sandbox.resolve_in_root(root, "/" + p)[0].exists() for p in NEEDED)
-    except OSError:
-        return False
+    for m in ((mode,) if mode else MODES):
+        try:
+            if all(sandbox.resolve_in_root(root, "/" + p)[0].exists() for p in NEEDED[m]):
+                return True
+        except OSError:
+            pass
+    return False
+
+
+_PHONE_UA = re.compile(r"iPhone|iPod|Android.*Mobile|Windows Phone|Mobile Safari|Opera Mini", re.I)
+
+
+def client_kind():
+    """``phone`` or ``pc``, from the screen of whoever is asking (``pc`` when nobody is, e.g. an agent)."""
+    if not has_request_context():
+        return "pc"
+    seen = request.cookies.get("rc_screen")          # set by the pages from the real screen size
+    if seen in MODES:
+        return seen
+    return "phone" if _PHONE_UA.search(request.headers.get("User-Agent", "")) else "pc"
 
 
 def check(sid, vm):
@@ -82,7 +105,8 @@ def status(sid, vm):
             ready = True
         except OSError:
             pass
-    return {"vm": vm, "installed": installed(sid, vm), "running": running, "ready": ready,
+    return {"vm": vm, "installed": installed(sid, vm), "modes": [m for m in MODES if installed(sid, vm, m)],
+            "mode": rec["mode"] if running else None, "running": running, "ready": ready,
             "viewers": rec["viewers"] if running else 0}
 
 
@@ -104,26 +128,38 @@ def _share_assets(sid, vm):
     return dest
 
 
-def start(sid, vm):
-    """Turn the desktop of ``vm`` on (a no-op when it already runs). Returns quickly."""
+def start(sid, vm, mode=None):
+    """Turn the desktop of ``vm`` on. Returns the mode (``phone``/``pc``) that is starting.
+
+    Without ``mode`` the caller's screen decides, falling back to whatever is installed. Asking for the
+    other mode of a running desktop restarts it.
+    """
     check(sid, vm)
-    if not installed(sid, vm):
-        raise GuiError(f"the desktop is not installed in {vm}: run `vm setup gui {vm}`")
+    have = [m for m in MODES if installed(sid, vm, m)]
+    if mode is None:
+        kind = client_kind()
+        mode = kind if kind in have or not have else have[0]
+    if mode not in MODES:
+        raise GuiError("choose phone or pc")
+    if mode not in have:
+        raise GuiError(f"the {mode} desktop is not installed in {vm}: run `vm setup gui {mode} {vm}`")
     with _lock:
-        if _alive(_desktops.get((sid, vm))):
-            return
+        rec = _desktops.get((sid, vm))
+        if _alive(rec):
+            if rec["mode"] == mode:
+                return mode
+            stop(sid, vm)
         if sum(_alive(r) for r in _desktops.values()) >= config.GUI_MAX:
             raise GuiError(f"{config.GUI_MAX} desktop(s) are already running on this server; turn one off first")
         idle = str(config.GUI_IDLE_MIN * 60)
-        spec = sandbox.argv_spec(sid, ["/bin/sh", "-c", SESSION, "gui-session", idle], "/root", forced=f"vm:{vm}",
+        spec = sandbox.argv_spec(sid, ["/bin/sh", "-c", SESSION, "gui-session", idle, mode], "/root", forced=f"vm:{vm}",
                                  extra_binds=[(str(_share_assets(sid, vm)), SHARE)])
-        nice = shutil.which("nice")
-        argv = ([nice, "-n", "5"] if nice else []) + list(spec.argv)      # the server and terminals go first
         with open(log_path(sid, vm), "wb") as log:
-            proc = subprocess.Popen(argv, cwd=spec.cwd, env=spec.env, stdin=subprocess.DEVNULL,
+            proc = subprocess.Popen(spec.argv, cwd=spec.cwd, env=spec.env, stdin=subprocess.DEVNULL,
                                     stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
-        _desktops[(sid, vm)] = {"proc": proc, "started": time.time(), "viewers": 0}
+        _desktops[(sid, vm)] = {"proc": proc, "started": time.time(), "viewers": 0, "mode": mode}
     threading.Thread(target=proc.wait, daemon=True).start()              # reap it when it closes itself
+    return mode
 
 
 def _kill(proc):
@@ -210,6 +246,12 @@ def bridge(ws, sid, vm):
     sock = None
     try:
         sock = connect(sid, vm)
+
+        # Keystrokes and small screen updates must leave at once, not wait to fill a packet.
+        try:
+            ws.sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+        except (AttributeError, OSError):
+            pass
 
         def down():
             try:

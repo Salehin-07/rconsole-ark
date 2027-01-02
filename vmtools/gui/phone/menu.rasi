@@ -1,0 +1,7 @@
+* { background-color: transparent; text-color: #e4e7fb; font: "Sans 14"; }
+window { background-color: #141726; location: south; anchor: south; y-offset: -54px; width: 100%; padding: 10px; border: 2px 0px 0px 0px; border-color: #6366f1; }
+mainbox { children: [listview]; }
+listview { lines: 6; columns: 1; spacing: 6px; fixed-height: false; scrollbar: false; }
+element { padding: 14px; border-radius: 10px; background-color: #262a42; }
+element selected { background-color: #6366f1; }
+element-text { vertical-align: 0.5; }

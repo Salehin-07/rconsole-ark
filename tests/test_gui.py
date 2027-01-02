@@ -20,6 +20,9 @@ class ProfileTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             devsetup.script("gui", "debian")
         self.assertNotIn("gui", devsetup.expand("all"))
+        phone, pc, both = (devsetup.packages(p, "alpine") for p in ("gui-phone", "gui-pc", "gui-all"))
+        self.assertNotIn("pcmanfm", phone)                 # the phone desktop stays light
+        self.assertEqual(set(both), set(phone) | set(pc))
 
     def test_session_opens_no_network_port(self):
         for flag in ("-rfbport -1", "-nolisten tcp", "-nolisten local", "-rfbunixpath"):
@@ -60,6 +63,26 @@ class SocketGuardTests(unittest.TestCase):
         (link / gui.SOCK_NAME).symlink_to(self.other / gui.SOCK_NAME)      # a linked socket
         with self.assertRaises(OSError):
             gui.connect("u", "alpine")
+
+
+class DetectTests(unittest.TestCase):
+    def test_screen_of_the_caller_decides(self):
+        import app
+        phone = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/130 Mobile Safari/537.36"
+        self.assertEqual(gui.client_kind(), "pc")          # nobody is asking
+        with app.app.test_request_context(headers={"User-Agent": phone}):
+            self.assertEqual(gui.client_kind(), "phone")
+        with app.app.test_request_context(headers={"User-Agent": phone, "Cookie": "rc_screen=pc"}):
+            self.assertEqual(gui.client_kind(), "pc")
+
+
+class SetupChoiceTests(unittest.TestCase):
+    def test_vm_setup_gui_picks_the_profile(self):
+        import cmd_vm
+        with mock.patch.object(cmd_vm, "_pick_vm", return_value=("alpine", [], None)), \
+                mock.patch.object(cmd_vm, "_start_setup", side_effect=lambda ctx, vm, profile: profile):
+            for words, want in ((["gui"], "gui-pc"), (["gui", "phone"], "gui-phone"), (["gui", "all"], "gui-all")):
+                self.assertEqual(cmd_vm.cmd_vm({"sid": "u"}, ["setup", *words]), want)
 
 
 class WebTests(unittest.TestCase):

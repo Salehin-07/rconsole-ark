@@ -999,13 +999,16 @@ def api_gui_action():
     data = request.get_json(silent=True) or {}
     vm, action = str(data.get("vm", "")), data.get("action")
     try:
+        mode = data.get("mode")
+        if mode not in (None, *gui.MODES):
+            return {"error": "unknown mode"}, 400
         if action == "on":
-            gui.start(sid, vm)
+            gui.start(sid, vm, mode)
         elif action == "off":
             gui.stop(sid, vm)
         elif action == "install":
             gui.check(sid, vm)
-            res = cmd_vm._start_setup({"sid": sid}, vm, gui.PROFILE)
+            res = cmd_vm._start_setup({"sid": sid}, vm, f"gui-{mode or gui.client_kind()}")
             if not isinstance(res, dict):
                 return {"error": str(res)}, 409
             return {"ok": True, "job": res["jobtail"]}

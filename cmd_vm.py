@@ -39,6 +39,7 @@ import time
 
 import commands
 import devsetup
+import gui
 import distros
 import jobs
 import pidns
@@ -792,6 +793,13 @@ def cmd_vm(ctx, args):
                     "`vm setup docker` installs the client only (no daemon can run in a VM); "
                     "`vm setup kali` works in a Kali VM only.")
         profile = rest[0].lower()
+        if profile == "gui":                      # gui [phone|pc|all]: the asking screen decides by default
+            kind = rest[1].lower() if len(rest) > 1 else ""
+            if kind in ("phone", "pc", "all"):
+                rest = [rest[0], *rest[2:]]
+            else:
+                kind = gui.client_kind()
+            profile = f"gui-{kind}"
         if profile not in devsetup.PROFILES:
             return (f"vm setup: unknown profile '{profile}'.\n\n" + devsetup.describe())
         vm, _r, reply = _pick_vm(sid, rest[1:], f"vm setup {profile}", f"vm setup {profile} {{vm}}")

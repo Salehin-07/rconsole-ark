@@ -186,5 +186,6 @@
   <script src="{{ url_for('static', filename='editor-core.js', v=cache_v) }}" defer></script>
   <script src="{{ url_for('static', filename='files-core.js', v=cache_v) }}" defer></script>
   <script src="{{ url_for('static', filename='console.js', v=cache_v) }}" defer></script>
+<script>document.cookie="rc_screen="+(matchMedia("(pointer: coarse)").matches&&Math.min(screen.width,screen.height)<600?"phone":"pc")+"; path=/; max-age=31536000; SameSite=Lax";</script>
 </body>
 </html>

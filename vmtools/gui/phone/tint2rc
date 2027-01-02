@@ -1,0 +1,59 @@
+# Phone bar: big touch targets, no gradients or transparency (cheap to send).
+rounded = 0
+border_width = 0
+background_color = #141726 100
+border_color = #000000 0
+rounded = 8
+border_width = 0
+background_color = #6366f1 100
+border_color = #000000 0
+rounded = 8
+border_width = 0
+background_color = #262a42 100
+border_color = #000000 0
+
+panel_items = PPTP
+panel_size = 100% 54
+panel_position = bottom center horizontal
+panel_padding = 6 6 6
+panel_background_id = 1
+panel_layer = top
+strut_policy = follow_size
+font_shadow = 0
+mouse_effects = 0
+
+button = new
+button_text = Menu
+button_font = Sans Bold 12
+button_font_color = #ffffff 100
+button_background_id = 2
+button_padding = 12 6
+button_lclick_command = sh /usr/local/share/rconsole-gui/phone/menu.sh
+
+button = new
+button_text = >_
+button_font = Monospace Bold 13
+button_font_color = #2dd4bf 100
+button_background_id = 3
+button_padding = 12 6
+button_lclick_command = sh /usr/local/share/rconsole-gui/phone/term.sh
+
+button = new
+button_text = ✕
+button_font = Sans Bold 14
+button_font_color = #fda4af 100
+button_background_id = 3
+button_padding = 14 6
+button_lclick_command = xdotool key super+q
+
+taskbar_mode = single_desktop
+taskbar_padding = 2 0 4
+task_maximum_size = 150 44
+task_padding = 8 4 4
+task_font = Sans 10
+task_font_color = #e4e7fb 100
+task_icon = 0
+task_text = 1
+task_background_id = 3
+task_active_background_id = 2
+mouse_left = toggle_iconify
